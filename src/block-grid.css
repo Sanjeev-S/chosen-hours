@@ -1,0 +1,214 @@
+.lwg-root {
+  --lwg-hour: 62px;
+  --lwg-line: var(--background-modifier-border);
+  --lwg-base: var(--background-primary);
+  --lwg-accent: var(--interactive-accent);
+  width: 100%;
+  container: lwg / inline-size;
+  min-width: 0;
+  overflow-x: auto;
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+}
+.lwg-grid {
+  min-width: 520px;
+  padding: 1px 1px 10px 0;
+  display: grid;
+  grid-template-columns: 43px repeat(7, minmax(0, 1fr));
+  align-items: stretch;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lwg-grid * { box-sizing: border-box; min-width: 0; }
+.lwg-root .lwg-grid button {
+  box-shadow: none;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  border: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-weight: 400;
+  line-height: 1.24;
+  background: none;
+  padding: 0;
+  cursor: var(--cursor);
+}
+.lwg-root .lwg-grid button:focus-visible {
+  outline: 2px solid var(--lwg-accent);
+  outline-offset: -2px;
+  z-index: 3;
+}
+.lwg-root .lwg-grid .lwg-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 33px;
+  margin-bottom: 7px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.lwg-root .lwg-grid button.lwg-head:hover { background: var(--background-modifier-hover); }
+.lwg-head .lwg-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+.lwg-head[aria-current="date"] .lwg-number { background: var(--lwg-accent); color: var(--text-on-accent); }
+.lwg-axis,.lwg-lane { position: relative; height: calc(var(--lwg-hour) * var(--lwg-count)); }
+.lwg-hour {
+  position: absolute;
+  right: 7px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.1;
+}
+.lwg-lane {
+  border-left: 1px solid var(--lwg-line);
+  box-shadow: inset 0 -1px var(--lwg-line);
+  background: repeating-linear-gradient(to bottom, var(--lwg-line) 0 1px, transparent 1px var(--lwg-hour));
+}
+.lwg-lane:last-child { border-right: 1px solid var(--lwg-line); }
+.lwg-type-0 { --lwg-color: var(--color-purple, var(--lwg-accent)); }
+.lwg-type-1 { --lwg-color: var(--color-cyan, var(--lwg-accent)); }
+.lwg-type-2 { --lwg-color: var(--color-orange, var(--lwg-accent)); }
+.lwg-type-3 { --lwg-color: var(--text-muted); }
+.lwg-type-4 { --lwg-color: var(--text-faint); }
+.lwg-type-5 { --lwg-color: var(--color-blue, var(--lwg-accent)); }
+.lwg-type-6 { --lwg-color: var(--color-green, var(--lwg-accent)); }
+.lwg-type-7 { --lwg-color: var(--color-green, var(--lwg-accent)); }
+.lwg-type-8 { --lwg-color: var(--color-blue, var(--lwg-accent)); }
+.lwg-root .lwg-grid .lwg-gap,.lwg-root .lwg-grid .lwg-tile,.lwg-ghost {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  padding: 0;
+}
+.lwg-root .lwg-grid .lwg-gap {
+  cursor: crosshair;
+  touch-action: pan-y pan-x;
+  border-radius: 0;
+}
+.lwg-ghost {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+  border: 1px dashed var(--lwg-accent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lwg-accent) 17%, var(--lwg-base));
+  color: var(--text-normal);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.05;
+  pointer-events: none;
+  z-index: 4;
+}
+.lwg-ghost[hidden] { display: none; }
+.lwg-root .lwg-grid button.lwg-tile {
+  --lwg-fill: color-mix(in srgb, var(--lwg-color, var(--lwg-accent)) 17%, var(--lwg-base));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  border: 1.5px solid transparent;
+  background: var(--lwg-fill) padding-box;
+  border-radius: 6px;
+  padding: 5px 6px 2px 8px;
+  font-size: 12px;
+  overflow: hidden;
+  gap: 2px;
+}
+.lwg-root .lwg-grid .lwg-tile::before {
+  position: absolute;
+  content: "";
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--lwg-color, var(--lwg-accent));
+}
+.lwg-grid .lwg-title {
+  font-weight: 550;
+  width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.lwg-grid .lwg-category {
+  display: inline-flex;
+  margin-inline-end: 4px;
+  vertical-align: -0.12em;
+  color: var(--lwg-color, var(--lwg-accent));
+}
+.lwg-grid .lwg-category svg { width: 1em; height: 1em; }
+.lwg-grid .lwg-time {
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lwg-grid .lwg-symbol {
+  display: flex;
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+.lwg-grid .lwg-symbol svg { height: 12px; width: 12px; }
+.lwg-root .lwg-grid button.lwg-tile[aria-pressed=false] {
+  --lwg-fill: var(--background-secondary);
+  color: var(--text-muted);
+}
+.lwg-root .lwg-grid button.lwg-tile:is(:hover,.lwg-active,[aria-pressed=true]) {
+  box-shadow: inset 0 0 0 1.5px var(--lwg-color, var(--lwg-accent));
+}
+.lwg-root .lwg-grid button.lwg-tile[aria-pressed=true] .lwg-symbol { color: var(--text-normal); }
+.lwg-root .lwg-grid button.lwg-tile:is([data-size=tiny],[data-size=short]) {
+  padding-block: 0;
+  justify-content: center;
+}
+.lwg-root .lwg-grid button.lwg-tile:is([data-size=tiny],[data-size=short]):has(.lwg-symbol) { padding-right: 19px; }
+.lwg-grid .lwg-tile:is([data-size=tiny],[data-size=short]) .lwg-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lwg-root .lwg-grid button.lwg-tile[data-size=tiny] {
+  font-size: 11px;
+  line-height: 1.05;
+  border-block-width: .5px;
+}
+.lwg-grid .lwg-tile:is([data-size=tiny],[data-size=short]) .lwg-symbol {
+  top: 50%;
+  transform: translateY(-50%);
+  bottom: auto;
+}
+.lwg-root .lwg-grid .lwg-tile[data-size=medium]:has(.lwg-symbol) .lwg-title { -webkit-line-clamp: 1; }
+@container lwg (max-width:735px) {
+  .lwg-grid { grid-template-columns: 38px repeat(7, minmax(0, 1fr)); }
+  .lwg-grid .lwg-hour { right: 4px; }
+  .lwg-root .lwg-grid button.lwg-tile { font-size: 11.5px; padding-inline: 6px 3px; }
+  .lwg-grid .lwg-time { display: none; }
+  .lwg-root .lwg-grid .lwg-head { font-size: 11.5px; gap: 1px; }
+}
+@container lwg (max-width:596px) {
+  .lwg-grid .lwg-ghost { font-size: 10px; }
+}
+@media (pointer: coarse) {
+  .lwg-root .lwg-grid .lwg-head { min-height: 44px; }
+}

@@ -1,0 +1,106 @@
+{
+  "files": {
+    "Workshop outline.md": "# Photography workshop\n\n- Introduce the group.\n- Compare three lighting setups.\n- Make one portrait together.\n",
+    "Chosen Hours/Weeks/2026-W51.md": "### Other\n\n- [x] Visit the studio\n\n### Focus\n\n| Count | Mon | Tue | Wed | Thu | Fri | Sat | Sun | Total |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Work | 3 | 2 | 4 | 1 | 2 | 0 | 0 | 12 |\n| Study | 1 | 0 | 0 | 1 | 0 | 0 | 1 | 3 |\n",
+    "Chosen Hours/Weeks/2026-W52.md": "### Teach a photo workshop\n\n- [ ] Draft the opening slide\n- [ ] Review the [[Workshop outline|outline]]\n- [x] Reserve the projector\n\n### Learning\n\n- [ ] Finish the [lighting exercise](https://example.org/exercises/light)\n- [ ] [Compare two lenses](https://example.org/tickets/42)\n\n### Other\n\n- [ ] Return the library books\n\n### Focus\n\n| Count | Mon | Tue | Wed | Thu | Fri | Sat | Sun | Total |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Work | 3 | 2 |  |  |  |  |  | 5 |\n| Study | 0 | 1 |  |  |  |  |  | 1 |\n",
+    "Chosen Hours/Weeks/2026-W53.md": "### Teach a photo workshop\n\n- [ ] Confirm the room\n- [ ] Draft the opening slide %%lw-pick:2026-W52:2026-W53:96f847405e4545ee83b39553076d69e6%%\n\n### Learn darkroom printing\n\n- [ ] Book a studio session\n\n### Publish a portfolio\n- [ ] Choose six prints %%lw-pick:2026-Q4:2026-W53:afc335b2273748b88c7304524bdb471e%%\n\n### Other\n\n### Focus\n\n| Count | Mon | Tue | Wed | Thu | Fri | Sat | Sun | Total |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Work |  |  |  |  |  |  |  |  |\n| Study |  |  |  |  |  |  |  |  |\n",
+    "Chosen Hours/Quarters/2026-Q4.md": "## Career\n\n- [ ] Publish a portfolio\n  **Vision** A small gallery of work I’m proud to send to a client.\n  - [x] Choose a theme\n  - [ ] Choose six prints\n  - [ ] Write the captions\n- [ ] Teach a photo workshop\n  **Vision** Six beginners leave with a portrait they made themselves.\n  - [ ] Send the [[Workshop outline|outline]]\n  - [ ] Run a rehearsal\n\n## Self\n\n- [ ] Run a spring 10K\n  **Vision** Finish at a pace that feels comfortable.\n  - [x] Find a local race\n  - [ ] Map a 5K route\n- [ ] Learn darkroom printing\n  **Vision** Make a print from one of my own negatives.\n  - [ ] Book a studio session\n\n## Relationship\n\n- [ ] Host Sunday lunches\n  **Vision** A relaxed lunch together once a month.\n  - [ ] Invite the cousins\n  - [ ] Decide on a menu\n- [x] Plan a family trip\n  - [x] Agree on dates\n  - [ ] Compare two routes\n",
+    "Chosen Hours/Quarters/2027-Q1.md": "## Career\n\n- [ ] Host a community exhibit\n  **Vision** A shared show with three local photographers.\n  - [ ] Ask the gallery for dates\n  - [ ] Invite two artists\n\n## Self\n\n- [ ] Learn a jazz standard\n  - [ ] Choose a piece\n\n## Relationship\n\n- [ ] Start a supper club\n  - [ ] Agree on a date\n",
+    "Chosen Hours/Weeks/2027-W01.md": "### Publish a portfolio\n- [ ] Choose six prints %%lw-pick:2026-W53:2027-W01:0f5ac30023f14035975dec3dba71b055%%\n\n### Other\n\n### Focus\n\n| Count | Mon | Tue | Wed | Thu | Fri | Sat | Sun | Total |\n| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n| Work |  |  |  |  |  |  |  |  |\n| Study |  |  |  |  |  |  |  |  |\n"
+  },
+  "config": {
+    "live": {
+      "blocks": {
+        "rules": [
+          {
+            "id": "focus",
+            "name": "Focus",
+            "type": 0,
+            "days": [
+              0,
+              2,
+              4
+            ],
+            "start": 540,
+            "end": 630,
+            "from": "2026-12-21"
+          },
+          {
+            "id": "lunch",
+            "name": "Lunch",
+            "type": 3,
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "start": 720,
+            "end": 780,
+            "from": "2026-12-21"
+          }
+        ],
+        "dates": {
+          "2026-12-21": {
+            "items": [
+              {
+                "id": "morning",
+                "name": "Studio practice",
+                "type": 0,
+                "start": 405,
+                "end": 465
+              },
+              {
+                "id": "legacy",
+                "name": "Team catch-up",
+                "type": 2,
+                "start": 840,
+                "end": 885
+              }
+            ]
+          },
+          "2026-12-22": {
+            "items": [
+              {
+                "id": "rest",
+                "name": "Walk",
+                "type": 7,
+                "start": 930,
+                "end": 990
+              }
+            ]
+          },
+          "2026-12-23": {
+            "items": [
+              {
+                "id": "evening",
+                "name": "Photo club",
+                "type": 8,
+                "start": 1155,
+                "end": 1230
+              }
+            ]
+          }
+        }
+      },
+      "otherSettings": [
+        1,
+        2,
+        3
+      ],
+      "links": {
+        "pick:2026-Q4:2026-W53:afc335b2273748b88c7304524bdb471e": "[\"Quarters/2026-Q4.md\",\"Career\",\"Publish a portfolio\",\"Choose six prints\"]",
+        "vision:2026-Q4:2026-W53:afc335b2273748b88c7304524bdb471e": "[\"Quarters/2026-Q4.md\",\"Career\",\"Publish a portfolio\",\"Choose six prints\"]",
+        "[\"Weeks/2026-W53.md\",\"publish a portfolio\",\"choose six prints\"]": "[\"Quarters/2026-Q4.md\",\"career\",\"publish a portfolio\"]",
+        "pick:2026-W52:2026-W53:96f847405e4545ee83b39553076d69e6": "[\"Weeks/2026-W52.md\",\"teach a photo workshop\",\"draft the opening slide\"]",
+        "pick:2026-W53:2027-W01:0f5ac30023f14035975dec3dba71b055": "[\"Weeks/2026-W53.md\",\"publish a portfolio\",\"choose six prints\"]",
+        "vision:2026-W53:2027-W01:0f5ac30023f14035975dec3dba71b055": "[\"Quarters/2026-Q4.md\",\"Career\",\"Publish a portfolio\",\"Choose six prints\"]",
+        "[\"Weeks/2027-W01.md\",\"publish a portfolio\",\"choose six prints\"]": "[\"Quarters/2026-Q4.md\",\"career\",\"publish a portfolio\"]"
+      }
+    },
+    "extra": {
+      "future": "retain"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+.DS_Store
+dist/
+node_modules/
+.obsidian/
+.trash/
+data.json
+.env*
+*.log
+*.zip

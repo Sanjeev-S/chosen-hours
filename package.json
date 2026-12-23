@@ -1,0 +1,12 @@
+{
+  "name": "chosen-hours",
+  "version": "0.8.0",
+  "private": true,
+  "description": "Weekly planning and time blocking for Obsidian",
+  "license": "MIT",
+  "scripts": {
+    "build": "node src/bundle.cjs",
+    "test": "node src/bundle.cjs && node --test tests/*.test.cjs"
+  },
+  "engines": { "node": ">=22" }
+}
