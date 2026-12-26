@@ -4,16 +4,20 @@ const fold = s => s.trim().toLowerCase();
 const itemKey = (path,t) => JSON.stringify([path,fold(t.name),fold(t.text)]);
 const record = id => 'pick:'+id;
 const pointer = id => 'step:'+id;
-const stamp = (path,id) => 'v1:'+path+':'+id;
+// Keep the existing metadata key for carryovers. A direct goal has its own
+// marker type and an empty step slot, which can never be a parsed step.
+const stamp = (path,id,isGoal=false) => (isGoal?'goal-v1:':'v1:')+path+':'+id;
 function sourceRef(links={},task){
   if(!task?.pickId)return;
   const raw=links[pointer(task.pickId)];
-  const m=typeof raw==='string'&&/^v1:(Quarters\/\d{4}-Q[1-4]\.md):([a-f0-9]{32})$/.exec(raw);
+  const m=typeof raw==='string'&&/^(?:goal-)?v1:(Quarters\/\d{4}-Q[1-4]\.md):([a-f0-9]{32})$/.exec(raw);
   const context=vision(links,task);
   if(!m||m[1]!==context?.[0])return;
+  const isGoal=raw.startsWith('goal-');
+  if(isGoal!==(context[3]===''))return;
   const [from]=task.pickId.split(':');
   if(from.includes('-Q')&&m[1]!=='Quarters/'+from+'.md')return;
-  return {path:m[1],id:m[2],key:raw};
+  return {path:m[1],id:m[2],key:raw,isGoal};
 }
 const contextKey=(links,t)=>sourceRef(links,t)?.key||
   (vision(links,t)?JSON.stringify(vision(links,t).map(fold)):undefined);
@@ -150,8 +154,12 @@ function vision(links={},task){
     if(Array.isArray(data)&&data.length===4&&data.every(v=>typeof v==='string'))return data;
   }catch{}
 }
-// The weekly heading is the readable goal title. The identity still includes
-// the quarter, area and both original Markdown strings, even after carryover.
+// A standalone goal belongs under its area. A step belongs under its goal.
+// Keep a marked parent available for Unpick if steps were added later.
+function* items(goal){
+  if(!goal.steps?.length||goal.goalId)yield goal;
+  yield* goal.steps||[];
+}
 function board(path,week,q,links={},label=s=>s){
   const {sections,owned}=plan(path,week,null,links);
   const tasks=sections.flatMap(s=>s.tasks),bySource=new Map(),result=new Map();
@@ -163,26 +171,35 @@ function board(path,week,q,links={},label=s=>s){
     bySource.get(key).push(task);
   }
   const occurrences=new Map(),titles=new Map();
-  for(const area of q.areas)for(const g of area.goals)for(const s of g.steps||[]){
-    if(s.stepId)occurrences.set(s.stepId,(occurrences.get(s.stepId)||0)+1);
-    const labelKey=JSON.stringify([q.path,area.name,g.text,s.text].map(fold));
+  // A removed goal still owns its IDs and may disambiguate older, title-only picks.
+  for(const area of q.areas)for(const g of [...area.goals,...(area.removed||[])])for(const s of items(g)){
+    const sourceId=s===g?g.goalId:s.stepId;
+    if(sourceId){
+      const key=stamp(q.path,sourceId,s===g);
+      occurrences.set(key,(occurrences.get(key)||0)+1);
+    }
+    const labelKey=JSON.stringify([q.path,area.name,g.text,s===g?'':s.text].map(fold));
     titles.set(labelKey,(titles.get(labelKey)||0)+1);
   }
   for(const {name:axis,goals} of q.areas)for(const goal of goals){
     if(goal.done)continue;
-    const title=label(goal.text).trim();
-    const name=week.groups.find(g=>fold(g.name)===fold(title))?.name??title;
-    for(const step of goal.steps||[]){
-      if(step.done)continue;
-      const source=[q.path,axis,goal.text,step.text],legacy=JSON.stringify(source.map(fold));
-      const id=step.stepId?stamp(q.path,step.stepId):legacy+'@'+step.line;
-      const row={id,name,source,text:step.text,line:step.line,goalLine:goal.line,stepId:step.stepId};
-      result.set(step.line,row);
-      if(step.stepId&&occurrences.get(step.stepId)!==1){row.blocked='Check markers';continue;}
+    for(const item of items(goal)){
+      if(item.done)continue;
+      const isGoal=item===goal,sourceId=isGoal?goal.goalId:item.stepId;
+      const title=isGoal?axis:label(goal.text).trim();
+      const name=week.groups.find(g=>fold(g.name)===fold(title))?.name??title;
+      const source=[q.path,axis,goal.text,isGoal?'':item.text],legacy=JSON.stringify(source.map(fold));
+      const id=sourceId?stamp(q.path,sourceId,isGoal):legacy+'@'+item.line;
+      const row={id,name,source,text:item.text,line:item.line,goalLine:goal.line,isGoal,sourceId};
       const direct=bySource.get(id)||[],older=bySource.get(legacy)||[];
+      if(isGoal&&goal.steps?.length&&!direct.length)continue;
+      result.set(item.line,row);
+      if(sourceId&&occurrences.get(id)!==1||/%%lw-(?:goal|step|pick):/.test(item.text)){
+        row.blocked='Check markers';continue;
+      }
       const matches=direct.length?direct:older;
       if(matches.length){
-        if(!direct.length&&(titles.get(legacy)!==1||links[pointer(matches[0].pickId)]!==undefined)){
+        if(!direct.length&&(isGoal||titles.get(legacy)!==1||links[pointer(matches[0].pickId)]!==undefined)){
           row.blocked='Check copies';continue;
         }
         if(matches.length===1&&owned.has(matches[0].pickId)){
@@ -201,10 +218,10 @@ function board(path,week,q,links={},label=s=>s){
       const hits=same();
       if(hits.some(t=>!vision(links,t)))row.blocked='On list';
       else if(hits.length){
-        row.text=step.text+' ('+axis+' · '+q.id+')';
+        row.text=item.text+' ('+axis+' · '+q.id+')';
         if(same().length){
           let n=2;
-          do{row.text=step.text+' ('+axis+' · '+q.id+' · '+n+')';n++;}while(same().length);
+          do{row.text=item.text+' ('+axis+' · '+q.id+' · '+n+')';n++;}while(same().length);
         }
       }
     }
@@ -212,47 +229,50 @@ function board(path,week,q,links={},label=s=>s){
   return result;
 }
 function steps(path,week,q,links={},label){
-  return [...board(path,week,q,links,label).values()].filter(t=>!t.blocked&&!t.copy);
+  return [...board(path,week,q,links,label).values()].filter(t=>!t.isGoal&&!t.blocked&&!t.copy);
 }
-function pickStep(path,q,candidate){
+function pickItem(path,q,candidate){
   if(!/^Quarters\/\d{4}-Q[1-4]\.md$/.test(q.path))throw Error('Choose a quarterly note.');
-  if(candidate.copy||candidate.blocked)throw Error('That step is already on the list or unavailable.');
-  const {name,text,source}=candidate;
+  if(candidate.copy||candidate.blocked)throw Error('That item is already on the list or unavailable.');
+  const {name,text,source,isGoal}=candidate;
   const pickId=q.path.slice(9,-3)+':'+code(path)+':'+randomId();
-  const stepId=candidate.stepId||randomId();
+  const sourceId=candidate.sourceId||randomId();
   return {
-    op:{kind:'pickStep',quarter:q,candidate,stepId,task:{name,text,pickId}},
+    op:{kind:isGoal?'pickGoal':'pickStep',quarter:q,candidate,sourceId,task:{name,text,pickId}},
     associate(links){
       links[record(pickId)]=JSON.stringify(source);
       links['vision:'+pickId]=JSON.stringify(source);
-      links[pointer(pickId)]=stamp(q.path,stepId);
+      links[pointer(pickId)]=stamp(q.path,sourceId,isGoal);
       links[itemKey(path,{name,text})]=itemKey(q.path,{name:source[1],text:source[2]});
     }
   };
 }
 function confirmSource(path,q,candidate){
-  if(!candidate.legacy||!candidate.copy||candidate.copy.pickId.split(':')[1]!==code(path))
+  if(candidate.isGoal||!candidate.legacy||!candidate.copy||candidate.copy.pickId.split(':')[1]!==code(path))
     throw Error('Review the older pick again.');
-  const stepId=candidate.stepId||randomId(),pickId=candidate.copy.pickId;
+  const sourceId=candidate.sourceId||randomId(),pickId=candidate.copy.pickId;
   return {
-    op:{kind:'confirmSource',quarter:q,candidate,stepId},
+    op:{kind:'confirmSource',quarter:q,candidate,sourceId},
     associate(links){
       if(links[pointer(pickId)]!==undefined)throw Error('The link changed.');
-      links[pointer(pickId)]=stamp(q.path,stepId);
+      links[pointer(pickId)]=stamp(q.path,sourceId);
     }
   };
 }
 function reviseVision(links,path,name,goal,step,value){
   const prior=itemKey(path,{name,text:goal.text});
   for(const [key,old] of Object.entries(links)){
-    if(!step&&old===prior){
+    if(!step&&!goal.sharedTitle&&old===prior){
       if(value)links[key]=itemKey(path,{name,text:value});
       else delete links[key];
     }
     if(!key.startsWith('vision:'))continue;
     const id=key.slice(7),source=vision(links,{pickId:id});
     const ref=sourceRef(links,{pickId:id});
-    if(ref&&(ref.path!==path||(step?step.stepId!==ref.id:!goal.steps?.some(s=>s.stepId===ref.id))))continue;
+    if(goal.sharedTitle&&!ref)continue;
+    if(ref?.isGoal){
+      if(step||ref.path!==path||ref.id!==goal.goalId)continue;
+    }else if(ref&&(ref.path!==path||(step?step.stepId!==ref.id:!goal.steps?.some(s=>s.stepId===ref.id))))continue;
     if(!source||source[0]!==path||source[1]!==name||source[2]!==goal.text||
        (step&&source[3]!==step.text))continue;
     // Deleting a source step need not erase the copy or its history.
@@ -263,4 +283,4 @@ function reviseVision(links,path,name,goal,step,value){
   }
 }
 
-module.exports={plan,pick,revise,itemKey,board,steps,pickStep,vision,reviseVision,sourceRef,confirmSource};
+module.exports={plan,pick,revise,itemKey,board,steps,pickItem,vision,reviseVision,sourceRef,confirmSource};

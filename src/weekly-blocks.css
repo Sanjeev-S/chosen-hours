@@ -48,6 +48,31 @@
 .lw-planner.lw-calendar {max-width:1120px}
 .lw-blocks .lwb-switch {display:flex;gap:2px;background:var(--background-secondary);border-radius:7px;padding:3px}
 .lw-blocks .lwb-switch button.lw-nav {padding:4px 12px}
+.lw-blocks button.lwb-hours-toggle {
+  display:inline-flex;align-items:center;gap:4px;
+  border-radius:var(--radius-s,5px);color:var(--text-normal);
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.lw-blocks .lwb-hours-toggle[aria-expanded=true] {background:var(--background-secondary)}
+.lw-blocks .lwb-hours-toggle span {display:inline-flex;color:var(--text-muted)}
+.lw-blocks .lwb-hours-toggle svg {width:14px;height:14px}
+.lw-blocks button.lwb-full-day {color:var(--text-muted)}
+.lw-blocks button.lwb-full-day:hover {color:var(--text-normal)}
+.lw-blocks .lwb-hours-form {
+  grid-template-columns:repeat(2,minmax(120px,164px)) auto 1fr;
+  align-items:end;gap:var(--size-4-2,8px);
+}
+.lw-blocks .lwb-hours-form .lwb-actions {min-height:34px}
+.lw-blocks .lwb-hours-save {justify-content:flex-end}
+.lw-blocks :is(.lwb-hours-toggle,.lwb-full-day,.lwb-hours-form button):focus-visible {
+  outline:2px solid var(--interactive-accent);outline-offset:1px;
+}
+@container (max-width:640px) {
+  .lw-blocks .lwb-hours-form {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:345px) {
+  .lw-blocks .lwb-hours-form .lwb-actions {grid-column:1/-1}
+}
 .lw-blocks .lwb-color-5 {--lwb-edge:var(--color-green)}
 .lw-blocks .lwb-color-6 {--lwb-edge:var(--color-purple)}
 .lw-blocks .lwb-color-7 {--lwb-edge:var(--color-green,var(--interactive-accent))}

@@ -1,4 +1,5 @@
-const {Plugin,ItemView,Notice,Scope,setIcon} = require('obsidian');
+const {Plugin,ItemView,Notice,Scope,Platform,setIcon} = require('obsidian');
+const apple=Platform.isMacOS||Platform.isIosApp;
 const TYPE='chosen-hours-view';
 const ROOT='Chosen Hours';
 // Keep stored link keys relative so a vault rename never breaks a pick.
@@ -24,10 +25,8 @@ function weekID(m){
   const first=monday(new Date(Date.UTC(year,0,4)));
   return year+'-W'+String(1+Math.round((m-first)/DAY/7)).padStart(2,'0');
 }
-function weekLabel(m){
-  const f=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
-  return f.formatRange(m,plus(m,6));
-}
+const weekDates=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const weekLabel=m=>weekDates.formatRange(m,plus(m,6));
 const notePath=m=>'Weeks/'+weekID(m)+'.md';
 const folded=s=>s.trim().toLowerCase();
 function el(parent,tag,cls,text){
@@ -84,24 +83,32 @@ const links=/\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]|\[([^\]\n]+)\]\((https?:\/\/[^
 const unescapeLabel=s=>s.replace(/\\([<>_])/g,'$1');
 const clean=s=>unescapeLabel(s.replace(links,(_,path,title,caption)=>caption||title||path));
 function taskLabel(parent,raw,app,path,editable=false){
-  let offset=0;
+  let offset=0,editTarget=null;
+  function plain(text){
+    const value=unescapeLabel(text);
+    // A keyboard edit target must never wrap a link. Use the first piece
+    // of ordinary text, leaving every anchor independently focusable.
+    if(editable&&!editTarget&&value.trim())editTarget=el(parent,'span','lw-task-text',value);
+    else parent.append(value);
+  }
   for(const m of raw.matchAll(links)){
-    parent.append(unescapeLabel(raw.slice(offset,m.index)));
+    plain(raw.slice(offset,m.index));
     const link=el(parent,'a',m[4]?'external-link':'internal-link',m[3]||m[2]||m[1]);
     link.href=m[4]||'#';
     if(m[4]){link.target='_blank';link.rel='noopener noreferrer';}
-    if(editable)link.title='Click to edit · ⌘/Ctrl-click to open link';
+    link.title=m[4]||m[1];
     link.addEventListener('click',e=>{
-      if(editable&&!e.metaKey&&!e.ctrlKey){e.preventDefault();return;}
+      // Leave web navigation to the host. Only wiki links need a router.
       e.stopPropagation();
       if(m[1]){
         e.preventDefault();
-        app.workspace.openLinkText(m[1],vaultPath(path),e.metaKey||e.ctrlKey).catch(report);
+        app.workspace.openLinkText(m[1],vaultPath(path),!!(e.metaKey||e.ctrlKey)).catch(report);
       }
     });
     offset=m.index+m[0].length;
   }
-  parent.append(unescapeLabel(raw.slice(offset)));
+  plain(raw.slice(offset));
+  return editTarget;
 }
 const listed=week=>week.groups.flatMap(g=>g.tasks.map(t=>({...t,name:g.name})));
 const {itemKey}=carryModel;
@@ -145,6 +152,7 @@ class PlannerView extends ItemView{
     this.showPrior=false;this.browse=false;this.initial=null;
     this.showCompleted=false;this.foldedGoals=new Set();
     this.scope=new Scope(this.app.scope);
+    this.undoQueue=[];
     this.inlineForm=null;
   }
   bindLink(input){
@@ -190,6 +198,7 @@ class PlannerView extends ItemView{
   get quarter(){return this.currentQuarter.path;}
   get store(){return this.planner.state.live;}
   async onOpen(){
+    this.undoClosed=false;
     this.contentEl.classList.add('lw-container');
     this.root=el(this.contentEl,'div','lw-planner');
     const doc=this.root.ownerDocument;
@@ -210,14 +219,20 @@ class PlannerView extends ItemView{
       if(key==='k'&&target.lwInsertLink){
         e.preventDefault();e.stopPropagation();e.stopImmediatePropagation?.();
         if(!e.repeat)this.insertLink(target);
-      }else if(key==='z'&&this.log.length&&!e.repeat){
+      }else if(key==='z'&&this.log.length&&!this.undoClosed){
+        if((e.metaKey&&(!apple||e.ctrlKey))||(this.app.workspace.activeLeaf&&!active))return;
         if(target.isContentEditable||target.tagName==='TEXTAREA'||target.tagName==='SELECT'||
           (target.tagName==='INPUT'&&!['button','checkbox','radio','submit'].includes(target.type)))return;
         if(this.root.querySelector('form'))return;
         e.preventDefault();e.stopPropagation();e.stopImmediatePropagation?.();
         this.undo().catch(report);
+        return false;
       }
     };
+    // Obsidian can dispatch through the active view before the DOM listener.
+    // Both paths use the same guards, including defaultPrevented.
+    this.undoKeys=[this.scope.register(['Mod'],'Z',shortcuts)];
+    if(apple)this.undoKeys.push(this.scope.register(['Ctrl'],'Z',shortcuts));
     if(doc.defaultView)this.registerDomEvent(doc.defaultView,'keydown',shortcuts,true);
     else this.root.addEventListener('keydown',shortcuts);
     const update=(file,old)=>{
@@ -232,7 +247,11 @@ class PlannerView extends ItemView{
     for(const event of ['modify','create','delete','rename'])this.registerEvent(this.app.vault.on(event,update));
     await this.render();
   }
-  async onClose(){this.clearEditor();this.rev++;clearTimeout(this.refreshTimer);this.contentEl.replaceChildren();}
+  async onClose(){
+    this.undoClosed=true;this.undoQueue=[];
+    for(const handler of this.undoKeys)this.scope.unregister(handler);
+    this.clearEditor();this.rev++;clearTimeout(this.refreshTimer);this.contentEl.replaceChildren();
+  }
   async go(tab,base=this.base,initial=null){
     await this.pending;
     // Keep the displayed board when following its action across a quarter
@@ -349,20 +368,20 @@ class PlannerView extends ItemView{
     }
   }
   async bindPick(path,op,associate){
-    const {quarter:q,candidate,stepId}=op,oldLinks=this.store.links||{};
+    const {quarter:q,candidate,sourceId}=op,oldLinks=this.store.links||{};
     const file=this.app.vault.getFileByPath(vaultPath(q.path));
     if(!file||await this.app.vault.read(file)!==q.raw)
-      throw Error('The quarterly plan changed. Review the steps and pick again.');
-    const sourceAfter=quarterModel.bind(q.raw,candidate,stepId);
+      throw Error('The quarterly plan changed. Review it and pick again.');
+    const sourceAfter=quarterModel.bind(q.raw,candidate,sourceId);
     const before=await this.read(path),model=weekModel.parse(before);
     const row=carryModel.board(path,model,q,oldLinks,clean).get(candidate.line);
     const confirm=op.kind==='confirmSource';
-    if(!row||row.id!==candidate.id||row.blocked||row.name!==candidate.name||row.text!==candidate.text||
+    if(!row||row.id!==candidate.id||row.isGoal!==candidate.isGoal||row.blocked||row.name!==candidate.name||row.text!==candidate.text||
       (confirm?(!row.legacy||row.copy?.pickId!==candidate.copy.pickId||row.copy.text!==candidate.copy.text):
         (row.copy||row.name!==op.task.name||row.text!==op.task.text)))
-      throw Error('The week changed. Review the remaining steps.');
+      throw Error('The week changed. Review the remaining items.');
     const after=confirm?before:weekModel.transform(before,{kind:'pick',...op.task});
-    if(!confirm&&after===before)throw Error('That step already has a priority.');
+    if(!confirm&&after===before)throw Error('That item is already on the list.');
     const links={...oldLinks};associate(links);
     if(!confirm)await this.file(path);
     const notes=[{path:q.path,before:q.raw,after:sourceAfter},{path,before,after}];
@@ -385,15 +404,15 @@ class PlannerView extends ItemView{
           throw Error('Weekly copy marker is ambiguous.');
         const quarter=vault.getFileByPath(vaultPath(ref.path));
         if(!quarter)throw Error('The original quarter note is missing.');
-        const raw=await vault.read(quarter),updated=quarterModel.complete(raw,ref.id);
+        const raw=await vault.read(quarter),updated=quarterModel.complete(raw,ref.id,ref.isGoal);
         if(updated!==raw)notes.push({path:ref.path,before:raw,after:updated});
-      }catch(error){warning=error.message||'The original step could not be verified.';}
+      }catch(error){warning=error.message||'The original source could not be verified.';}
     }else if(links['vision:'+op.pickId]!==undefined||links['step:'+op.pickId]!==undefined||
              op.pickId.split(':')[0].includes('-Q')||links['pick:'+op.pickId]===undefined){
       warning='Source unverified. Check the original quarter or confirm an older link in Plan next week.';
     }
     await this.applyBatch(notes);
-    this.record({path,notes,oldLinks:links,newLinks:links,kind:notes.length>1?'completeBoth':'toggle'});
+    this.record({path,notes,oldLinks:links,newLinks:links,kind:notes.length>1?(ref.isGoal?'completeGoal':'completeBoth'):'toggle'});
     if(warning)new Notice('Chosen Hours · Checked this week only. '+warning,8000);
     return {before,after};
   }
@@ -401,7 +420,7 @@ class PlannerView extends ItemView{
     return this.enqueue(async()=>{
       this.writing++;
       try{
-        if(op.kind==='pickStep'||op.kind==='confirmSource')return await this.bindPick(path,op,associate);
+        if(['pickGoal','pickStep','confirmSource'].includes(op.kind))return await this.bindPick(path,op,associate);
         if(op.kind==='toggle'&&op.done&&op.pickId)return await this.completeWeekly(path,op);
         let before,after;
         if(associate)await this.checkData();
@@ -429,7 +448,10 @@ class PlannerView extends ItemView{
           else after=(path.startsWith('Quarters/')?quarterModel:weekModel).transform(raw,op);
           return after;
         };
-        const file=await this.file(path);
+        // A goal action must never recreate a moved or deleted note.
+        const existingOnly=['removeGoal','restoreGoal','toggleGoal'].includes(op.kind);
+        const file=existingOnly?this.app.vault.getFileByPath(vaultPath(path)):await this.file(path);
+        if(!file)throw Error('The quarter note moved or was deleted. Refresh before trying again.');
         await this.app.vault.process(file,current=>{
           requireLocation(file,path);
           return transform(current);
@@ -450,23 +472,28 @@ class PlannerView extends ItemView{
     this.undoHost.replaceChildren();
     const entry=this.log.at(-1);
     if(!entry)return;
-    const labels={removeTask:'Delete task',removeGoal:'Delete goal',pickMany:'Pick tasks',pickStep:'Pick step',
+    const labels={removeTask:'Delete task',removeGoal:'Remove goal',restoreGoal:'Restore goal',pickMany:'Pick tasks',pickStep:'Pick step',
       unpick:'Unpick',removeGroup:'Delete category',move:'Reorder',addGroup:'Add category',count:'Focus count',
       toggle:'Task status',completeBoth:'Task and quarter step',confirmSource:'Confirm source',
+      pickGoal:'Pick goal',completeGoal:'Task and quarter goal',
       renameTask:'Edit task',addTask:'Add task',blocks:'Time blocks',
       addGoal:'Add goal',renameGoal:'Edit goal',toggleGoal:'Goal status',toggleStep:'Step status',
       addStep:'Add step',renameStep:'Edit step',removeStep:'Delete step'};
     const label=labels[entry.kind]||'Change';
     const where=entry.path?.split('/').pop().replace('.md','')||weekID(entry.week);
     const undo=button(this.undoHost,'Undo',()=>this.undo(entry),'lw-link');
-    undo.title='Undo '+label.toLowerCase()+' · '+where+' · ⌘Z';
+    undo.title='Undo '+label.toLowerCase()+' · '+where+(apple?' · ⌘Z / Ctrl+Z':' · Ctrl+Z');
     el(this.undoHost,'small','lw-dim',label+' · '+where);
   }
-  async undo(entry=this.log.at(-1)){
-    if(!entry||this.undoing)return;
-    this.undoing=true;
-    try{
-      await this.enqueue(async()=>{
+  async undo(entry=this.log.at(-1-this.undoQueue.length)){
+    // Reserve each previously saved action now, even during a slow vault write.
+    // A click on a stale Undo button must never select a different action.
+    const queue=this.undoQueue;
+    if(!entry||this.undoClosed||queue.includes(entry))return;
+    queue.push(entry);
+    return this.enqueue(async()=>{
+      if(this.undoQueue!==queue)return;
+      try{
         if(entry!==this.log.at(-1))throw Error('A later action was saved. Review it before undoing.');
         if(this.root.querySelector('form')){
           const form=this.root.querySelector('form');
@@ -504,9 +531,14 @@ class PlannerView extends ItemView{
           }
           this.log.pop();
         }finally{this.writing--;}
-      });
-      await this.render();
-    }finally{this.undoing=false;}
+        queue.shift();
+        if(!this.undoClosed)await this.render();
+      }catch(error){
+        // Stop the rest of this burst on conflict. Leave its history for retry.
+        this.undoQueue=[];
+        throw error;
+      }
+    });
   }
   async previous(date){
     // A missing week or one containing only focus counts is not a task source.
@@ -558,13 +590,12 @@ class PlannerView extends ItemView{
     const bar=el(root,'div','lw-bar lw-period'),range=el(bar,'div','lw-row lw-range');
     const jump=d=>this.go(this.tab,d);
     button(range,'Previous week',()=>jump(plus(this.base,-7)),'lw-icon','chevron-left');
-    const browse=()=>{this.browse=!this.browse;return this.render();};
-    const title=button(range,weekLabel(this.base),browse,'lw-link lw-date');
+    const title=button(range,weekLabel(this.base),()=>this.setLibrary(!this.browse,'.lw-date'),'lw-link lw-date');
     title.title='Browse all weeks';
     button(range,'Following week',()=>jump(plus(this.base,7)),'lw-icon','chevron-right');
     const today=monday(localToday());
     if(+this.base!==+today)button(range,'Today',()=>jump(today));
-    const weeks=button(range,'All weeks',browse,'lw-link lw-weeks');
+    const weeks=button(range,'All weeks',()=>this.setLibrary(!this.browse),'lw-link lw-weeks');
     for(const b of [title,weeks])b.setAttribute('aria-expanded',String(this.browse));
     const nav=el(bar,'nav','lw-row lw-views');nav.setAttribute('aria-label','Chosen Hours');
     const tabs=el(nav,'div','lw-tabs');
@@ -575,35 +606,97 @@ class PlannerView extends ItemView{
     if(this.tab!=='quarter')button(nav,'Open weekly note',()=>this.openFile(notePath(date)),'lw-icon','file-text');
     this.undoHost=el(root,'div','lw-row lw-undo');
     this.drawUndo();
-    if(this.browse)this.drawLibrary(root,today);
+    this.libraryHost=el(root,'div','lw-library-host');
+    if(this.browse)this.drawLibrary(this.libraryHost,today,false);
     if(this.tab==='next'||this.scheduleNext){
       const target=el(root,'div','lw-bar lw-target');
       el(target,'strong','', (this.scheduleNext?'Scheduling for ':'Planning for ')+weekLabel(date));
       button(target,'Open week',async()=>{await this.pending;await this.file(notePath(date));await this.go('week',date);},'lw-link');
     }
   }
-  drawLibrary(root,today){
+  // Disclosure only. Don't redraw the active planner tab on open or dismiss.
+  setLibrary(open,trigger='.lw-weeks'){
+    this.browse=open;
+    for(const b of this.root.querySelectorAll('.lw-date,.lw-weeks'))b.setAttribute('aria-expanded',String(open));
+    this.libraryHost.replaceChildren();
+    if(open){
+      this.libraryTrigger=trigger;
+      this.drawLibrary(this.libraryHost,monday(localToday()),true);
+    }else this.root.querySelector(this.libraryTrigger)?.focus();
+  }
+  drawLibrary(root,today,focus){
+    const visit=async d=>{
+      await this.go('week',d);
+      this.root.querySelector('.lw-date')?.focus();
+    };
     const library=el(root,'section','lw-library');
+    library.setAttribute('aria-label','All weeks');
+    library.addEventListener('keydown',e=>{
+      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return;
+      e.preventDefault();e.stopPropagation();this.setLibrary(false);
+    });
     const bar=el(library,'div','lw-bar');
     el(bar,'h3','','All weeks');
-    const input=el(bar,'input');input.type='date';input.value=isoDay(this.base);
+    const tools=el(bar,'div','lw-row lw-week-jump');
+    const input=el(tools,'input');input.type='date';input.value=isoDay(this.base);
+    // Planner paths require four-digit ISO week years.
+    input.min='1000-01-01';input.max='9999-12-31';input.required=true;
     input.setAttribute('aria-label','Jump to a date');
-    input.addEventListener('change',()=>{
-      if(/^\d{4}-\d\d-\d\d$/.test(input.value)&&input.value>='0100-01-01')
-        this.go('week',monday(new Date(input.value+'T00:00:00Z'))).catch(report);
+    // Commit explicitly so editing one segment of the date can't navigate away.
+    const jump=()=>{
+      const value=input.value,d=new Date(value+'T00:00:00Z');
+      if(!/^\d{4}-\d\d-\d\d$/.test(value)||value<input.min||value>input.max||!Number.isFinite(+d)||isoDay(d)!==value){
+        input.focus();input.reportValidity?.();return;
+      }
+      const start=monday(d);
+      if(!weekStart(notePath(start))){input.focus();report('Choose a date with a four-digit week year.');return;}
+      return visit(start);
+    };
+    input.addEventListener('keydown',e=>{
+      if(e.key!=='Enter'||e.isComposing||e.defaultPrevented)return;
+      e.preventDefault();e.stopPropagation();Promise.resolve(jump()).catch(report);
     });
-    button(bar,'Close weeks',()=>{this.browse=false;return this.render();},'lw-icon','x');
+    button(tools,'Go',jump);
+    button(tools,'Close weeks',()=>this.setLibrary(false),'lw-icon','x');
     const list=el(library,'div','lw-week-list');
+    list.setAttribute('role','toolbar');
+    list.setAttribute('aria-orientation','vertical');
+    list.setAttribute('aria-label','Weeks, newest first');
+    list.setAttribute('aria-description','Use Up or Down to move, Enter to open and Escape to close.');
     const stored=new Set(this.weeks().map(Number));
     const days=new Set([+this.base,+today,+plus(today,7),+plus(today,-7),...stored]);
+    const rows=[];
     for(const ms of [...days].sort((a,b)=>b-a)){
-      const d=new Date(ms),delta=(ms-today)/(7*DAY);
-      const label=delta===0?'This week':delta===1?'Next week':delta===-1?'Last week':delta<0?'Past':'Future';
-      const row=button(list,weekLabel(d),()=>this.go('week',d),'lw-link lw-week-item');
+      const d=new Date(ms),delta=(ms-today)/(7*DAY),dates=weekLabel(d);
+      const label=delta===0?'This week':delta===1?'Next week':delta===-1?'Last week':'';
+      const info=[label,!stored.has(ms)&&'Empty',weekID(d)].filter(Boolean).join(' · ');
+      const row=button(list,dates,()=>visit(d),'lw-link lw-week-item');
       row.setAttribute('aria-label','Open '+weekID(d));
+      row.setAttribute('aria-description',dates+' · '+info);
       row.setAttribute('aria-current',String(ms===+this.base));
-      el(row,'small','lw-dim',label+' · '+(stored.has(ms)?weekID(d):'Empty'));
+      el(row,'small','lw-dim',info);
+      row.tabIndex=ms===+this.base?0:-1;
+      rows.push(row);
     }
+    // One Tab stop even for years of history. Native buttons handle Enter and Space.
+    let active=rows.find(row=>row.tabIndex===0);
+    const move=row=>{
+      active.tabIndex=-1;active=row;active.tabIndex=0;
+      active.focus({preventScroll:true});
+      active.scrollIntoView?.({block:'nearest'});
+    };
+    list.addEventListener('keydown',e=>{
+      if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+      const i=rows.indexOf(e.target.closest('.lw-week-item'));
+      if(i<0)return;
+      const page=Math.max(1,Math.floor(list.clientHeight/rows[i].offsetHeight)||1);
+      const dest={ArrowUp:i-1,ArrowDown:i+1,Home:0,End:rows.length-1,PageUp:i-page,PageDown:i+page};
+      if(!Object.hasOwn(dest,e.key))return;
+      e.preventDefault();e.stopPropagation();
+      move(rows[Math.max(0,Math.min(rows.length-1,dest[e.key]))]);
+    });
+    if(focus)move(active);
+    else list.scrollTop=Math.max(0,active.offsetTop-(list.clientHeight-active.offsetHeight)/2);
   }
   drawBlocks(panel,week,date){
     const tasks=listed(week).filter(t=>!t.done).map(t=>({name:t.name,text:clean(t.text)}));
@@ -613,6 +706,15 @@ class PlannerView extends ItemView{
       initialTask:init?.task,initialBlock:init?.block,initialCategory:init?.category,
       managedUndo:true,categories:week.groups.map(g=>g.name),
       onReturn:()=>this.go(init?.tab||'week',init?.base||date,{offset:init?.offset||0}),
+      // Display preferences are vault-wide. Keep them outside the calendar
+      // snapshot so a later block undo cannot reset the user's hours.
+      saveHours:(next,previous)=>this.enqueue(async()=>{
+        const current=blockGrid.displayHours(this.store.displayHours);
+        if(current.start!==previous.start||current.end!==previous.end)
+          throw Error('Displayed hours changed in another view. Reopen the controls.');
+        if(!blockGrid.validHours(next))throw Error('Invalid display hours.');
+        await this.saveState({displayHours:next});
+      }),
       save:(blocks,previous)=>this.enqueue(async()=>{
         if(JSON.stringify(previous)!==JSON.stringify(this.store.blocks??{rules:[],dates:{}}))
           throw Error('The calendar changed. Reopen this block.');
@@ -621,7 +723,7 @@ class PlannerView extends ItemView{
       })
     });
   }
-  editor(parent,{label,value='',save,remove,caption,category,related=[],inline=false,details}){
+  editor(parent,{label,value='',save,remove,confirmRemove,caption,category,related=[],inline=false,details}){
     if(this.cancelEditor&&!this.cancelEditor())return;
     const form=el(parent,'form','lw-form');
     if(inline){this.inlineForm=form;parent.classList.add('lw-editing');}
@@ -670,8 +772,35 @@ class PlannerView extends ItemView{
         if(typeof next==='function')next();
       }catch(e){report(e);saving=false;submit.disabled=false;input.focus();}
     };
-    if(remove)button(form,'Remove',()=>submitAction(remove),'lw-link lw-remove');
+    let confirmation;
+    if(remove)button(form,'Remove',()=>{
+      if(submit.disabled||confirmation||!form.isConnected)return;
+      if(!confirmRemove)return submitAction(remove);
+      if(input.value!==value||details?.some(([key,,initial])=>extras[key].value!==(initial||'')))
+        throw Error('Save or cancel your edits before removing this goal.');
+      const ask=confirmation=el(form,'div','lw-confirm lw-row');
+      form.classList.add('lw-confirming');
+      ask.setAttribute('role','group');
+      ask.setAttribute('aria-label',confirmRemove);
+      el(ask,'span','',confirmRemove);
+      const dismiss=()=>{
+        form.classList.remove('lw-confirming');
+        ask.remove();confirmation=null;input.focus();
+      };
+      const keep=button(ask,'Keep goal',dismiss);
+      button(ask,'Remove goal',()=>{
+        if(confirmation!==ask||!ask.isConnected)return;
+        dismiss();
+        return submitAction(remove);
+      },'mod-warning');
+      ask.addEventListener('keydown',e=>{
+        if(e.key!=='Escape'||e.isComposing)return;
+        e.preventDefault();e.stopPropagation();dismiss();
+      });
+      keep.focus();
+    },'lw-link lw-remove');
     const commit=again=>{
+      if(confirmation)return;
       const text=input.value.trim();
       if(!text){
         if(again&&!value&&category!==undefined)cancel();
@@ -696,7 +825,9 @@ class PlannerView extends ItemView{
     if(value&&!inline)input.select();
     return form;
   }
-  goalEditor(box,path,name,goal){
+  goalEditor(box,q,name,goal){
+    const path=q.path,count=goal?.steps?.length||0;
+    const contents=[goal?.vision&&'vision',count&&count+(count===1?' step':' steps')].filter(Boolean).join(' and ');
     const revise=value=>links=>carryModel.reviseVision(links,path,name,goal,null,value);
     this.editor(box,{
       label:name+' goal',value:goal?.text,caption:name,
@@ -704,7 +835,13 @@ class PlannerView extends ItemView{
       save:(value,_category,_again,fields)=>goal?
         this.edit(path,{...goal,kind:'renameGoal',name,value,nextVision:fields.vision},revise(value)):
         this.edit(path,{kind:'addGoal',name,text:value,vision:fields.vision,first:fields.first}),
-      remove:goal?()=>this.edit(path,{...goal,kind:'removeGoal',name},revise()):null
+      confirmRemove:goal?'Remove “'+clean(goal.text)+'” from '+name+'? '+
+        'This hides the goal'+(contents?' ('+contents+')':'')+' in Quarter and Plan next week. '+
+        'Weekly tasks keep their links to the original note. Use Undo or Removed goals to restore.':null,
+      remove:goal?async()=>{
+        await this.edit(path,{...goal,kind:'removeGoal',name,snapshot:q.raw});
+        return ()=>this.undoHost.querySelector('button')?.focus();
+      }:null
     });
   }
   taskEditor(parent,path,category,task,goal,week){
@@ -732,6 +869,61 @@ class PlannerView extends ItemView{
         this.edit(path,{kind:'addStep',name,goal,text:value}),
       remove:step?()=>this.edit(path,{...step,kind:'removeStep',name,goal},revise()):null
     });
+  }
+  goalActions(block,q,name,goal){
+    const title=clean(goal.text),steps=goal.steps||[],left=steps.filter(s=>!s.done);
+    const footer=el(block,'div','lw-bar lw-goal-actions');
+    if(steps.length)el(footer,'small','lw-dim lw-step-count',
+      (steps.length-left.length)+' of '+steps.length+' step'+(steps.length===1?'':'s'));
+    const label=goal.done?'Reopen goal':'Complete goal';
+    const guard=()=>{
+      if(this.root.querySelector('form'))throw Error('Save or cancel the open editor before changing goal status.');
+    };
+    const save=async()=>{
+      if(!block.isConnected||action.disabled)return;
+      guard();
+      action.disabled=true;
+      try{
+        // The checked count and the confirmation refer to the displayed revision.
+        await this.edit(q.path,{...goal,name,kind:'toggleGoal',done:!goal.done,snapshot:q.raw});
+        if(!block.isConnected)return;
+        await this.render();
+        if(this.tab!=='quarter'||this.quarter!==q.path)return;
+        const card=Array.from(this.root.querySelectorAll('.lw-vision')).find(c=>c.dataset.goalLine===String(goal.line));
+        const target=card?.querySelector('.lw-goal-text')||this.undoHost.querySelector('button');
+        target?.focus();
+        this.status.textContent=title+(goal.done?' reopened.':' completed. Undo is available.');
+      }finally{action.disabled=false;}
+    };
+    const action=button(footer,label,()=>{
+      if(!block.isConnected||action.disabled||footer.hidden)return;
+      guard();
+      if(goal.done||!left.length)return save();
+      footer.hidden=true;
+      const ask=el(block,'div','lw-confirm lw-row lw-goal-confirm');
+      const question='Complete with '+left.length+' unfinished step'+(left.length===1?'':'s')+'?';
+      const detail=left.length===1?'“'+clean(left[0].text)+'” will stay unchecked.':
+        'The remaining steps will stay unchecked.';
+      ask.setAttribute('role','group');
+      ask.setAttribute('aria-label','Complete '+title+'? '+detail);
+      el(ask,'strong','',question);
+      el(ask,'span','lw-dim',detail);
+      const dismiss=()=>{
+        ask.remove();footer.hidden=false;action.focus();
+      };
+      const keep=button(ask,'Keep open',dismiss);
+      button(ask,'Complete anyway',()=>{
+        if(!ask.isConnected)return;
+        dismiss();
+        return save();
+      },'lw-accent');
+      ask.addEventListener('keydown',event=>{
+        if(event.key!=='Escape'||event.isComposing)return;
+        event.preventDefault();event.stopPropagation();dismiss();
+      });
+      keep.focus();
+    },goal.done?'lw-link lw-reopen':'lw-accent lw-complete');
+    action.setAttribute('aria-label',label+' '+title);
   }
   drawQuarter(parent,q,week,path,error){
     const selecting=this.tab==='next';
@@ -775,18 +967,37 @@ class PlannerView extends ItemView{
         if(panel.isConnected)await this.render();
       }
     };
-    const mark=(line,name,goal,step)=>{
-      const item=step||goal;
+    const pickButton=(line,row,description)=>{
+      if(!row||row.blocked){
+        el(line,'small','lw-dim',row?.blocked||'Unavailable');
+        return;
+      }
+      const pick=()=>{
+        if(row.copy){
+          const task=row.copy;
+          const boardSource=JSON.stringify(row.origin);
+          if(!boardSource)throw Error('Review the weekly copy before removing it.');
+          return modify({...task,kind:'unpick',path,boardSource,keepChildren:true},
+            links=>carryModel.revise(links,path,task));
+        }
+        const {op,associate}=carryModel.pickItem(path,q,row);
+        return modify(op,associate);
+      };
+      const label=row.copy?'Unpick':'Pick';
+      button(line,label,pick,row.copy?'lw-link lw-unpick':'lw-accent lw-pick')
+        .setAttribute('aria-label',label+' '+description);
+    };
+    const markStep=(line,name,goal,step)=>{
       const check=el(line,'input');
-      check.type='checkbox';check.checked=item.done;
-      check.setAttribute('aria-label',(item.done?'Reopen ':'Complete ')+(step?'step ':'goal ')+clean(item.text));
+      check.type='checkbox';check.checked=step.done;
+      check.setAttribute('aria-label',(step.done?'Reopen step ':'Complete step ')+clean(step.text));
+      if(goal.done){check.disabled=true;return;}
       check.addEventListener('change',async()=>{
         check.disabled=true;
         try{
-          const op=step?{...step,name,goal,kind:'toggleStep'}:{...goal,name,kind:'toggleGoal'};
-          await this.edit(q.path,{...op,done:check.checked});
+          await this.edit(q.path,{...step,name,goal,kind:'toggleStep',done:check.checked});
           if(panel.isConnected)await this.render();
-        }catch(e){check.checked=item.done;report(e);}
+        }catch(e){check.checked=step.done;report(e);}
         finally{check.disabled=false;}
       });
     };
@@ -814,10 +1025,15 @@ class PlannerView extends ItemView{
           collapse.setAttribute('aria-expanded',String(!folded));
           collapse.setAttribute('aria-label',(folded?'Expand ':'Collapse ')+name+' · '+text);
           setIcon(el(collapse,'span'),folded?'chevron-right':'chevron-down');
+          const direct=rows.get(goal.line);
+          if(direct)pickButton(line,direct,'goal '+text+' · '+name);
           if(folded)continue;
         }else{
-          mark(line,name,goal);
-          const edit=button(line,text,()=>this.goalEditor(block,q.path,name,goal),'lw-link lw-goal-text');
+          if(goal.done)block.classList.add('lw-completed-goal');
+          const symbol=el(line,'span','lw-goal-symbol');
+          symbol.setAttribute('aria-hidden','true');
+          setIcon(symbol,goal.done?'circle-check':'flag');
+          const edit=button(line,text,()=>this.goalEditor(block,q,name,goal),'lw-link lw-goal-text');
           edit.setAttribute('aria-label','Edit goal '+text);
           if(goal.vision)taskLabel(el(block,'p','lw-description'),goal.vision,this.app,q.path);
         }
@@ -825,31 +1041,15 @@ class PlannerView extends ItemView{
           const row=rows.get(step.line),title=clean(step.text);
           const sub=el(block,'div','lw-goal lw-step');
           if(!selecting){
-            mark(sub,name,goal,step);
-            button(sub,title,()=>this.stepEditor(block,q.path,name,goal,step),'lw-link lw-goal-text')
+            markStep(sub,name,goal,step);
+            if(goal.done)el(sub,'span','lw-goal-text',title);
+            else button(sub,title,()=>this.stepEditor(block,q.path,name,goal,step),'lw-link lw-goal-text')
               .setAttribute('aria-label','Edit step '+title);
             continue;
           }
           taskLabel(el(sub,'span','lw-copy'),step.text,this.app,q.path);
-          if(!row||row.blocked){
-            el(sub,'small','lw-dim',row?.blocked||'Unavailable');
-            continue;
-          }
-          const pick=()=>{
-            if(row.copy){
-              const task=row.copy;
-              const boardSource=JSON.stringify(row.origin);
-              if(!boardSource)throw Error('Review the weekly copy before removing it.');
-              return modify({...task,kind:'unpick',path,boardSource,keepChildren:true},
-                links=>carryModel.revise(links,path,task));
-            }
-            const {op,associate}=carryModel.pickStep(path,q,row);
-            return modify(op,associate);
-          };
-          const label=row.copy?'Unpick':'Pick';
-          button(sub,label,pick,row.copy?'lw-link lw-unpick':'lw-accent lw-pick')
-            .setAttribute('aria-label',label+' step '+title+' · '+name+' · '+text);
-          if(row.legacy){
+          pickButton(sub,row,'step '+title+' · '+name+' · '+text);
+          if(row?.legacy){
             const link=button(block,'Confirm source',()=>{
               if(block.querySelector('.lw-confirm'))return;
               const ask=el(block,'div','lw-confirm lw-row');
@@ -875,10 +1075,38 @@ class PlannerView extends ItemView{
             if(card)this.stepEditor(card,q.path,name,goal);
           },'lw-link lw-step-add').setAttribute('aria-label','Add step to '+text+' in Quarter');
         }
-        if(!selecting)block.dataset.goalLine=String(goal.line);
+        if(!selecting){
+          block.dataset.goalLine=String(goal.line);
+          this.goalActions(block,q,name,goal);
+        }
       }
-      if(!selecting)button(col,'+ Add goal',()=>this.goalEditor(col,q.path,name),'lw-link lw-goal-add')
+      if(!selecting)button(col,'+ Add goal',()=>this.goalEditor(col,q,name),'lw-link lw-goal-add')
         .setAttribute('aria-label','Add goal to '+name);
+    }
+    if(selecting)return;
+    const removed=q.areas.flatMap(({name,removed})=>removed.map(goal=>({name,goal})));
+    if(!removed.length)return;
+    const archive=el(panel,'details','lw-removed-goals');
+    el(archive,'summary','','Removed goals ('+removed.length+')');
+    for(const {name,goal} of removed){
+      const row=el(archive,'div','lw-bar');
+      const twin=removed.some(r=>r.name===name&&r.goal!==goal&&clean(r.goal.text)===clean(goal.text));
+      const label=name+' · '+clean(goal.text)+(twin?' · line '+(goal.line+1):'');
+      el(row,'span','',label+(goal.done?' · Completed':''));
+      const restore=button(row,'Restore',async()=>{
+        if(!panel.isConnected||restore.disabled)return;
+        if(this.root.querySelector('form'))throw Error('Save or cancel the open editor before restoring a goal.');
+        restore.disabled=true;
+        try{
+          await this.edit(q.path,{...goal,kind:'restoreGoal',name,snapshot:q.raw});
+          if(!panel.isConnected)return;
+          if(goal.done)this.showCompleted=true;
+          await this.render();
+          const card=Array.from(this.root.querySelectorAll('.lw-vision')).find(c=>c.dataset.goalLine===String(goal.line));
+          card?.querySelector('.lw-goal-text')?.focus();
+        }finally{restore.disabled=false;}
+      });
+      restore.setAttribute('aria-label','Restore '+label);
     }
   }
   drawWeek(parent,model,path,date,prior){
@@ -1016,15 +1244,18 @@ class PlannerView extends ItemView{
         const check=el(row,'input');check.type='checkbox';check.checked=task.done;
         check.setAttribute('aria-label','Complete '+title);
         const wording=el(row,'span','lw-wording');
-        wording.setAttribute('role','button');wording.tabIndex=0;
-        wording.setAttribute('aria-label','Edit '+title);wording.title='Edit task';
-        taskLabel(wording,task.text,this.app,path,true);
-        const context=carryModel.vision(this.store.links,task);
-        if(context&&!next)el(wording,'small','lw-dim lw-context',context[1]+' · '+clean(context[2]));
+        // With only links, make the blank trailing space keyboard accessible.
+        // Anchors stay independent of the edit target in both cases.
+        const editTarget=taskLabel(wording,task.text,this.app,path,true)||el(wording,'span','lw-blank-edit');
         const edit=()=>this.taskEditor(row,path,name,task);
-        wording.addEventListener('click',edit);
-        wording.addEventListener('keydown',e=>{
-          if(e.target===wording&&(e.key==='Enter'||e.key===' ')){
+        wording.addEventListener('click',e=>{
+          if(!e.target.closest?.('a'))edit();
+        });
+        editTarget.setAttribute('role','button');editTarget.tabIndex=0;
+        editTarget.setAttribute('aria-label','Edit '+title);
+        if(editTarget.textContent)editTarget.title='Edit task';
+        editTarget.addEventListener('keydown',e=>{
+          if(e.key==='Enter'||e.key===' '){
             e.preventDefault();e.stopPropagation();edit();
           }
         });
@@ -1125,7 +1356,7 @@ module.exports=class Planner extends Plugin{
     await ws.revealLeaf(leaf);
     if(leaf.view instanceof PlannerView){
       await leaf.view.go('week',week||monday(localToday()));
-      if(browse){leaf.view.browse=true;await leaf.view.render();}
+      if(browse)leaf.view.setLibrary(true);
     }
   }
 };

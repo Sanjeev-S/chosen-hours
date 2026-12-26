@@ -66,16 +66,20 @@ class Element {
   }
 }
 
-async function launch(store=sample(),today='2026-12-21',bundle=source()){
+async function launch(store=sample(),today='2026-12-21',bundle=source(),mac=true){
   const captures={},globalKeys=[];
   const doc={createElement:tag=>new Element(tag,doc),addEventListener:(type,fn)=>{(captures[type]??=[]).push(fn);}};
-  // Emulate macOS command routing before the plugin's later DOM listener.
+  // Emulate view-scope routing before the plugin's later DOM listener.
   class Scope {
     constructor(parent){this.parent=parent;this.handlers=[];}
     register(mods,key,handler){const ref={mods,key,handler};this.handlers.push(ref);return ref;}
     unregister(ref){this.handlers=this.handlers.filter(h=>h!==ref);}
     handle(e){
-      const match=this.handlers.find(h=>h.mods.includes('Mod')&&e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&h.key.toLowerCase()===e.key.toLowerCase());
+      const match=this.handlers.find(h=>{
+        const meta=h.mods.includes('Mod')&&mac;
+        return (meta?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey)&&!e.shiftKey&&!e.altKey&&
+          h.key.toLowerCase()===e.key.toLowerCase();
+      });
       if(match)return match.handler(e);
       return this.parent?.handle(e);
     }
@@ -114,7 +118,7 @@ async function launch(store=sample(),today='2026-12-21',bundle=source()){
   app.scope=new Scope();
   app.scope.register(['Mod'],'K',()=>{globalKeys.push('editor:insert-link');return false;});
   const obsidian={
-    Scope,
+    Scope,Platform:{isMacOS:mac,isIosApp:false},
     ItemView:class{constructor(){this.app=app;this.contentEl=doc.createElement('main');} registerEvent(){} registerDomEvent(t,...args){t.addEventListener(...args);}},
     Plugin:class{
       constructor(){this.app=app;}
@@ -138,6 +142,8 @@ async function launch(store=sample(),today='2026-12-21',bundle=source()){
     if(type==='keydown'&&view.scope.handle(event)===false){event.preventDefault();event.stopPropagation();}
     for(const handle of captures[type]||[])handle(event);
   };
+  doc.body=doc.createElement('body');
+  app.workspace.activeLeaf={view};
   await view.onOpen();
   const root=view.contentEl;
   app.workspace.getLeavesOfType=()=>[{view}];

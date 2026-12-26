@@ -1,0 +1,116 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {launch}=require('./mock-obsidian.cjs');
+const path='Chosen Hours/Quarters/2026-Q4.md';
+const goal='Dance Class',tv='Try an online class',studio='Go for in-person class';
+const finish='Complete goal '+goal, reopen='Reopen goal '+goal;
+const quarter=['## Career','','## Self','','- [ ] '+goal,'  **Vision** Have fun.',
+  '  - [x] '+tv,'  - [ ] '+studio,'','## Relationship',''].join('\r\n');
+async function open(raw=quarter){
+  const ui=await launch({files:{[path]:raw},config:null});
+  await ui.click('Quarter');
+  return ui;
+}
+
+test('Quarter uses a separate goal action, counts hidden checks and defaults to keeping the goal open',async()=>{
+  const ui=await open(),button=ui.get(finish);
+  assert.equal(button.tag,'button');
+  assert.equal(button.textContent,'Complete goal');
+  assert.equal(ui.root.querySelector('.lw-goal').querySelector('input'),null);
+  assert.equal(ui.get('Complete step '+studio).type,'checkbox');
+  assert.equal(ui.root.querySelector('.lw-step-count').textContent,'1 of 2 steps');
+  await ui.click(finish);
+  assert.match(ui.root.querySelector('.lw-confirm').textContent,/1 unfinished step\?/);
+  assert.match(ui.root.querySelector('.lw-confirm').textContent,/Go for in-person class.*stay unchecked/);
+  assert.equal(ui.doc.activeElement,ui.get('Keep open'));
+  await ui.fire(ui.get('Complete anyway'),'keydown',{key:'Escape'});
+  assert.equal(ui.doc.activeElement,button);
+  assert.ok(!ui.find('Complete anyway'));
+  await ui.click(finish);
+  await ui.click('Keep open');
+  assert.deepEqual(ui.writes,[]);
+  assert.deepEqual(ui.store.files,{[path]:quarter});
+});
+
+test('Early completion preserves both step states, supports exact Undo and reopens after reload',async()=>{
+  const ui=await open();
+  await ui.click(finish);await ui.click('Complete anyway');
+  const completed=quarter.replace('[ ] '+goal,'[x] '+goal);
+  assert.deepEqual(ui.store.files,{[path]:completed});
+  assert.deepEqual(ui.writes,[path]);
+  assert.ok(!ui.find('Edit goal '+goal));
+  assert.equal(ui.doc.activeElement,ui.get('Undo'));
+  const later=await open(completed);
+  await later.click('Show completed (2)');
+  assert.equal(later.get(reopen).tag,'button');
+  assert.ok(later.get('Reopen step '+tv).checked);
+  assert.ok(!later.get('Complete step '+studio).checked);
+  assert.ok(later.get('Complete step '+studio).disabled);
+  await later.click(reopen);
+  assert.deepEqual(later.store.files,{[path]:quarter});
+  assert.ok(!later.get('Complete step '+studio).disabled);
+  await later.click('Undo');
+  assert.deepEqual(later.store.files,{[path]:completed});
+  await ui.click('Undo');
+  assert.deepEqual(ui.store.files,{[path]:quarter});
+});
+
+test('Last step leaves the goal open, and a fully checked goal needs just one click',async()=>{
+  const ui=await open(),box=ui.get('Complete step '+studio);
+  box.checked=true;await ui.fire(box,'change');
+  const all=quarter.replace('[ ] '+studio,'[x] '+studio);
+  assert.equal(ui.store.files[path],all);
+  assert.equal(ui.root.querySelector('.lw-step-count').textContent,'2 of 2 steps');
+  await ui.click(finish);
+  assert.equal(ui.store.files[path],all.replace('[ ] '+goal,'[x] '+goal));
+  assert.ok(!ui.find('Complete anyway'));
+  await ui.click('Undo');
+  assert.equal(ui.store.files[path],all);
+});
+
+test('A standalone goal completes directly, without changing weekly picking',async()=>{
+  const raw=quarter.replace(/  - \[.\] .*\r\n/g,'');
+  const ui=await open(raw);
+  assert.ok(!ui.root.querySelector('.lw-step-count'));
+  await ui.click(finish);
+  assert.equal(ui.store.files[path],raw.replace('[ ] '+goal,'[x] '+goal));
+  await ui.click('Undo');
+  await ui.click('Plan next week');
+  assert.ok(ui.find('Pick goal '+goal+' · Self'));
+  assert.ok(!ui.find(finish));
+});
+
+test('Two unchecked steps require explicit confirmation and a changed quarter invalidates it',async()=>{
+  const raw=quarter.replace('[x]','[ ]'),ui=await open(raw);
+  await ui.click(finish);
+  assert.match(ui.root.querySelector('.lw-confirm').textContent,/2 unfinished steps\?/);
+  const changed=raw.replace(studio,'Book a studio');
+  ui.store.files[path]=changed;
+  await ui.fire(ui.get('Complete anyway'),'click',{},/quarter changed/i);
+  assert.equal(ui.store.files[path],changed);
+  assert.deepEqual(ui.writes,[]);
+  assert.ok(!ui.find('Undo'));
+});
+
+test('No action recreates a missing quarter note, discards a draft or submits twice',async()=>{
+  const ui=await open();
+  await ui.click('Edit goal '+goal);
+  ui.get('Self goal').value='Draft name';
+  await ui.fire(ui.get(finish),'click',{},/Save or cancel/);
+  assert.equal(ui.get('Self goal').value,'Draft name');
+  await ui.click('Cancel');
+  await ui.click(finish);
+  delete ui.store.files[path];
+  await ui.fire(ui.get('Complete anyway'),'click',{},/moved or was deleted/);
+  assert.deepEqual(ui.store.files,{});
+  assert.deepEqual(ui.writes,[]);
+  const fresh=await open();
+  await fresh.click(finish);
+  const confirm=fresh.get('Complete anyway');
+  confirm.dispatch('click');confirm.dispatch('click');
+  await new Promise(resolve=>setImmediate(resolve));
+  await fresh.view.pending;
+  assert.deepEqual(fresh.writes,[path]);
+  assert.equal(fresh.view.log.length,1);
+});

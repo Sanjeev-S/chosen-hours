@@ -1,16 +1,18 @@
 .lwg-root {
-  --lwg-hour: 62px;
   --lwg-line: var(--background-modifier-border);
   --lwg-base: var(--background-primary);
   --lwg-accent: var(--interactive-accent);
   width: 100%;
   container: lwg / inline-size;
   min-width: 0;
-  overflow-x: auto;
+  overflow: auto;
+  max-height: max(340px, calc(100vh - 240px));
+  scroll-padding: 48px 0 10px 44px;
   color: var(--text-normal);
   font-family: var(--font-interface);
 }
 .lwg-grid {
+  --lwg-hour: max(62px, 62px / var(--lwg-count));
   min-width: 520px;
   padding: 1px 1px 10px 0;
   display: grid;
@@ -40,6 +42,14 @@
   outline-offset: -2px;
   z-index: 3;
 }
+.lwg-root .lwg-grid :is(.lwg-head,.lwg-corner) {
+  position: sticky;
+  top: 0;
+  background: var(--lwg-base);
+  z-index: 6;
+}
+.lwg-root .lwg-grid .lwg-corner { left: 0; z-index: 7; }
+.lwg-root .lwg-grid button.lwg-head:focus-visible { z-index: 6; }
 .lwg-root .lwg-grid .lwg-head {
   display: flex;
   align-items: center;
@@ -51,7 +61,9 @@
   color: var(--text-muted);
   font-size: 12px;
 }
-.lwg-root .lwg-grid button.lwg-head:hover { background: var(--background-modifier-hover); }
+.lwg-root .lwg-grid button.lwg-head:hover {
+  background: linear-gradient(var(--background-modifier-hover),var(--background-modifier-hover)),var(--lwg-base);
+}
 .lwg-head .lwg-number {
   display: grid;
   place-items: center;
@@ -64,6 +76,7 @@
 }
 .lwg-head[aria-current="date"] .lwg-number { background: var(--lwg-accent); color: var(--text-on-accent); }
 .lwg-axis,.lwg-lane { position: relative; height: calc(var(--lwg-hour) * var(--lwg-count)); }
+.lwg-axis { position: sticky; left: 0; z-index: 5; background: var(--lwg-base); }
 .lwg-hour {
   position: absolute;
   right: 7px;
@@ -74,8 +87,10 @@
 }
 .lwg-lane {
   border-left: 1px solid var(--lwg-line);
-  box-shadow: inset 0 -1px var(--lwg-line);
-  background: repeating-linear-gradient(to bottom, var(--lwg-line) 0 1px, transparent 1px var(--lwg-hour));
+  box-shadow: inset 0 1px var(--lwg-line), inset 0 -1px var(--lwg-line);
+  background-image: linear-gradient(to bottom, var(--lwg-line) 1px, transparent 1px);
+  background-size: 100% var(--lwg-hour);
+  background-position: 0 calc(-1 * var(--lwg-offset) * var(--lwg-hour));
 }
 .lwg-lane:last-child { border-right: 1px solid var(--lwg-line); }
 .lwg-type-0 { --lwg-color: var(--color-purple, var(--lwg-accent)); }

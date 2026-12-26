@@ -5,16 +5,13 @@ const clock = n => [Math.floor(n / 60), n % 60].map(x => String(x).padStart(2, '
 const span = (a, b) => clock(a) + '–' + clock(b);
 const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
 
-function bounds(days) {
-  let start = 9 * 60, end = 17 * 60;
-  for (const blocks of days) {
-    for (const block of blocks) {
-      start = Math.min(start, block.start);
-      end = Math.max(end, block.end);
-    }
-  }
-  return [Math.floor(start / 60) * 60, Math.ceil(end / 60) * 60];
+const FULL_DAY = Object.freeze({start:0, end:1440});
+const DEFAULT_HOURS = Object.freeze({start:5*60, end:21*60});
+function validHours(range) {
+  return Number.isInteger(range?.start) && Number.isInteger(range?.end) &&
+    range.start >= 0 && range.start < range.end && range.end <= FULL_DAY.end;
 }
+const displayHours = range => validHours(range) ? range : DEFAULT_HOURS;
 
 // Callers pass a single free interval, so a drag can never replace another block.
 function selectRange(low, high, anchor, edge) {
@@ -43,7 +40,7 @@ function grid(host, ctx) {
     b.addEventListener('click', click);
     return b;
   }
-  const [first, last] = bounds(ctx.days);
+  const {start:first, end:last} = displayHours(ctx.hours);
   const pct = n => n * 100 / (last - first) + '%';
   function place(node, a, b) {
     node.style.top = pct(a - first);
@@ -52,6 +49,7 @@ function grid(host, ctx) {
   const root = el(host, 'div', 'lwg-root');
   const board = el(root, 'div', 'lwg-grid');
   board.style.setProperty('--lwg-count', String((last - first) / 60));
+  board.style.setProperty('--lwg-offset', String((first % 60) / 60));
   board.setAttribute('role', 'group');
   board.setAttribute('aria-label', ctx.bulk ? 'Choose repeating blocks' : 'Weekly schedule');
   el(board, 'div', 'lwg-corner');
@@ -68,7 +66,12 @@ function grid(host, ctx) {
   });
   const axis = el(board, 'div', 'lwg-axis');
   axis.setAttribute('aria-hidden', 'true');
-  for (let n = first; n <= last; n += 60) {
+  // Keep ticks on the wall clock even when the window starts at e.g. 05:30.
+  // Leave room for both exact endpoint labels.
+  const ticks=[first];
+  for(let n=Math.ceil((first+18)/60)*60;n<=last-18;n+=60)ticks.push(n);
+  ticks.push(last);
+  for (const n of ticks) {
     const label = el(axis, 'span', 'lwg-hour', clock(n));
     label.style.top = pct(n - first);
   }
@@ -155,6 +158,7 @@ function grid(host, ctx) {
         preview([next, Math.min(high, next + b - a)]);
       }
       describe();
+      ghost.scrollIntoView?.({block:'nearest',inline:'nearest'});
     });
   }
   ctx.dates.forEach((date, index) => {
@@ -163,16 +167,20 @@ function grid(host, ctx) {
     const blocks = [...ctx.days[index]].sort((a,b) => a.start - b.start || a.end - b.end);
     let cursor = first;
     for (const b of blocks) {
-      free(lane, date, stamp, cursor, b.start);
-      cursor = Math.max(cursor, b.end);
+      if(b.end<=first || b.start>=last)continue;
+      // Clip the painting and free space only. Editing, recurrence and
+      // assistive labels always use the original block and its full times.
+      const start=Math.max(b.start,first),end=Math.min(b.end,last);
+      free(lane, date, stamp, cursor, start);
+      cursor = Math.max(cursor, end);
       const repeats = ctx.repeats(date, b);
       const detail = [stamp, span(b.start,b.end), b.name, b.category && 'Category · '+b.category,
         ctx.typeLabel?.(b.type), repeats ? 'Repeats weekly' : ''].filter(Boolean).join(' · ');
       const title = (ctx.bulk ? 'Repeat ' : 'Select ') + detail;
       const tile = button(lane, 'lwg-tile lwg-type-' + b.type, title, () => ctx.onSelect(date, b));
       tile.setAttribute('title', detail);
-      place(tile,b.start,b.end);
-      const duration = b.end - b.start;
+      place(tile,start,end);
+      const duration = end - start;
       tile.dataset.size = duration <= 20 ? 'tiny' : duration <= 40 ? 'short' : duration < 75 ? 'medium' : 'long';
       const caption = el(tile, 'span', 'lwg-title');
       if(b.category){
@@ -196,5 +204,7 @@ function grid(host, ctx) {
 }
 
 module.exports = grid;
-grid.bounds = bounds;
+grid.displayHours = displayHours;
+grid.validHours = validHours;
+grid.fullDay = FULL_DAY;
 grid.selectRange = selectRange;

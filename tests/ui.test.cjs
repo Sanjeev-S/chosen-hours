@@ -6,6 +6,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {launch,sample}=require('./mock-obsidian.cjs');
 const {parse}=require('../src/week-model.js');
+const {sourceRef}=require('../src/carry-model.js');
 const BASE='Chosen Hours/Weeks/2026-W52.md',NEXT='Chosen Hours/Weeks/2026-W53.md',Q4='Chosen Hours/Quarters/2026-Q4.md';
 const title='Publish a portfolio',step='Choose six prints',workshop='Teach a photo workshop';
 const pick='Pick step '+step+' · Career · '+title;
@@ -67,7 +68,7 @@ test('Mock view scope handles Cmd-K, preserves a second link, cancels outside cl
   await submit(ui,'Edit task');
   const changed=ui.store.files[BASE];
   assert.match(changed,/Draft the \[opening\]\(https:\/\/example.org\/tickets\/72\) slide/);
-  assert.equal(ui.view.scope.handlers.length,0);
+  assert.ok(!ui.view.scope.handlers.some(h=>h.key==='K'));
   await ui.fire(ui.get('Tasks'),'keydown',cmdK);
   assert.deepEqual(ui.globalKeys,['editor:insert-link']);
   await ui.click('Edit Review the outline');
@@ -82,16 +83,77 @@ test('Mock view scope handles Cmd-K, preserves a second link, cancels outside cl
   assert.equal(ui.store.files[BASE],changed);
   await ui.click('Undo');
   assert.equal(ui.store.files[BASE],before);
-  const link=ui.get('Edit Compare two lenses').querySelector('a');
+  const link=ui.get('Edit Compare two lenses').closest('.lw-task').querySelector('a');
   assert.equal(link.href,'https://example.org/tickets/42');
   assert.equal((await ui.fire(link,'click',{metaKey:true})).defaultPrevented,undefined);
   assert.ok(!ui.find('Edit task'));
   await ui.fire(link,'click');
+  assert.ok(!ui.find('Edit task'));
+  await ui.click('Edit Compare two lenses');
   assert.equal(ui.get('Edit task').value,'[Compare two lenses](https://example.org/tickets/42)');
   ui.get('Edit task').value='Discard me';
   await ui.click('Time blocks');
   assert.equal(ui.store.files[BASE],before);
   assert.ok(!ui.find('Edit task'));
+});
+
+test('Ordinary link clicks navigate independently of task editing and completion',async()=>{
+  const ui=await launch(),before=structuredClone(ui.store);
+  const lighting=ui.get('Edit Finish the lighting exercise');
+  const web=lighting.closest('.lw-task').querySelector('a');
+  assert.equal(web.href,'https://example.org/exercises/light');
+  assert.equal(web.target,'_blank');
+  assert.equal(web.rel,'noopener noreferrer');
+  const click=await ui.fire(web,'click',{detail:1});
+  assert.ok(!click.defaultPrevented);
+  assert.ok(!ui.find('Edit task'));
+  assert.deepEqual(ui.links,[]);
+  const review=ui.get('Edit Review the outline');
+  const wiki=review.closest('.lw-task').querySelector('a');
+  assert.equal(wiki.textContent,'outline');
+  assert.ok((await ui.fire(wiki,'click',{detail:1})).defaultPrevented);
+  await ui.fire(wiki,'click',{ctrlKey:true});
+  assert.deepEqual(ui.links,[['Workshop outline',BASE,false],['Workshop outline',BASE,true]]);
+  assert.ok(!ui.find('Edit task'));
+  await ui.fire(lighting,'click');
+  assert.equal(ui.get('Edit task').value,'Finish the [lighting exercise](https://example.org/exercises/light)');
+  await ui.fire(wiki,'click'); // Outside click cancels the draft and still opens the link.
+  assert.ok(!ui.find('Edit task'));
+  assert.deepEqual(ui.links.at(-1),['Workshop outline',BASE,false]);
+  await ui.fire(review,'keydown',{key:'Enter'});
+  assert.equal(ui.get('Edit task').value,'Review the [[Workshop outline|outline]]');
+  await ui.press('Edit task','Escape');
+  assert.deepEqual(ui.store,before);
+  assert.deepEqual(ui.writes,[]);
+});
+
+test('Link-only rows use blank space for editing and keep every link independent',async()=>{
+  const store=sample(),raw='[[Workshop outline|Brief]] [Web](https://example.org)';
+  store.files[BASE]=store.files[BASE].replace('Return the library books',raw);
+  const ui=await launch(store),before=structuredClone(store);
+  const target=ui.get('Edit Brief Web'),row=target.closest('.lw-task');
+  assert.equal(target.textContent,'');
+  assert.equal(target.tabIndex,0);
+  assert.equal(target.getAttribute('role'),'button');
+  assert.equal(row.querySelectorAll('button').some(b=>b.textContent==='Edit'),false);
+  const [wiki,web]=row.querySelectorAll('a');
+  assert.equal(target.contains(wiki)||target.contains(web),false);
+  await ui.fire(wiki,'click');
+  assert.deepEqual(ui.links,[['Workshop outline',BASE,false]]);
+  assert.ok(!(await ui.fire(web,'click')).defaultPrevented);
+  assert.ok(!ui.find('Edit task'));
+  await ui.fire(row.querySelector('.lw-wording'),'click');
+  assert.equal(ui.get('Edit task').value,raw);
+  await ui.press('Edit task','Escape');
+  for(const key of ['Enter',' ']){
+    target.focus();
+    assert.ok((await ui.fire(target,'keydown',{key})).defaultPrevented);
+    assert.equal(ui.doc.activeElement,ui.get('Edit task'));
+    assert.equal(ui.get('Edit task').value,raw);
+    await ui.press('Edit task','Escape');
+  }
+  assert.deepEqual(ui.store,before);
+  assert.deepEqual(ui.writes,[]);
 });
 
 test('Plan groups stay intact, Add priority works, count and repeated Priorities are absent',async()=>{
@@ -147,12 +209,31 @@ test('Quarter badge and planning subtitle are absent, while source identity and 
   assert.deepEqual(reopened.store,ui.store);
 });
 
+test('Tasks omits the picked source subtitle and retains linked completion and Undo on reload',async()=>{
+  const plan=await launch();
+  await plan.click('Plan next week');
+  await plan.click(pick);
+  const before=structuredClone(plan.store);
+  const ui=await launch(structuredClone(before),'2026-12-28');
+  const box=ui.get('Complete '+step,ui.group(title));
+  const row=box.closest('.lw-task');
+  assert.equal(row.querySelector('.lw-wording').textContent,step);
+  assert.doesNotMatch(row.textContent,/Career|Publish a portfolio/);
+  const ref=sourceRef(ui.store.config.live.links,rawTasks(ui).find(t=>t.text===step));
+  assert.equal('Chosen Hours/'+ref.path,Q4);
+  box.checked=true;await ui.fire(box,'change');
+  assert.ok(ui.store.files[Q4].includes('[x] '+step+' %%lw-step:'+ref.id+'%%'));
+  assert.deepEqual(ui.store.config,before.config);
+  await ui.click('Undo');
+  assert.deepEqual(ui.store,before);
+});
+
 test('Grouped, individual and all-week picks protect manual priorities, links and previous notes',async()=>{
   const ui=await launch(),before=ui.store.files[BASE];
   await ui.click('Plan next week');
   await ui.click('Pick all in '+workshop);
   assert.equal(rawTasks(ui).length,4);
-  const internal=ui.get('Edit Review the outline').querySelector('a');
+  const internal=ui.get('Edit Review the outline').closest('.lw-task').querySelector('a');
   await ui.fire(internal,'click',{metaKey:true});
   assert.deepEqual(ui.links,[['Workshop outline',NEXT,true]]);
   await ui.click('Tasks');
@@ -199,14 +280,14 @@ test('Grid styling has no weekend tint. Seven lanes, today marker and out-of-hou
   for(const [today,idx] of [['2026-12-23',2],['2026-12-26',5],['2026-12-27',6]]){
     const ui=await launch(sample(),today);
     await ui.click('Time blocks');
-    assert.equal(ui.root.querySelector('.lwg-grid').style['--lwg-count'],'15');
+    assert.equal(ui.root.querySelector('.lwg-grid').style['--lwg-count'],'16');
     assert.equal(ui.root.querySelectorAll('.lwg-lane').length,7);
     const heads=ui.root.querySelectorAll('.lwg-head');
     assert.equal(heads.length,7);
     assert.equal(heads.filter(h=>h.attrs['aria-current']==='date').length,1);
     assert.equal(heads[idx].attrs['aria-current'],'date');
     const hours=ui.root.querySelectorAll('.lwg-hour').map(h=>h.textContent);
-    assert.equal(hours[0],'06:00');assert.equal(hours.at(-1),'21:00');
+    assert.equal(hours[0],'05:00');assert.equal(hours.at(-1),'21:00');
     assert.ok(ui.find('Select Mon, Dec 21 · 06:45–07:45 · Studio practice · Deep work'));
     assert.ok(ui.find('Select Wed, Dec 23 · 19:15–20:30 · Photo club · General'));
     await ui.click('Select Mon, Dec 21 · 14:00–14:45 · Team catch-up · Meeting');
@@ -220,7 +301,7 @@ test('Grid styling has no weekend tint. Seven lanes, today marker and out-of-hou
   }
 });
 
-test('Custom weekend block before 09:00 persists, expands grid and leaves recurring blocks unchanged',async()=>{
+test('Custom weekend block before 09:00 persists within the default range and leaves recurrence unchanged',async()=>{
   const ui=await launch(sample(),'2026-12-26');
   await ui.click('Time blocks');
   await ui.click('+ Add block');
@@ -245,8 +326,8 @@ test('Weekend time selection keeps 15-minute granularity, and a skipped default 
   await ui.fire(gap,'keydown',{key:'ArrowDown'});
   await ui.fire(gap,'keydown',{key:'ArrowDown',shiftKey:true});
   await ui.fire(gap,'click');
-  assert.equal(ui.get('Start').value,'06:15');
-  assert.equal(ui.get('End').value,'07:30');
+  assert.equal(ui.get('Start').value,'05:15');
+  assert.equal(ui.get('End').value,'06:30');
   assert.equal(ui.get('Day',ui.root.querySelector('.lwb-form')).value,'2026-12-27');
   await ui.click('Cancel');
   const focus=date=>'Select Mon, Dec '+date+' · 09:00–10:30 · Focus · Deep work · Repeats weekly';
@@ -299,4 +380,28 @@ test('Navigation retains chosen base week and selected quarter across the ISO ye
   assert.equal(ui.view.src,NEXT.slice('Chosen Hours/'.length));assert.equal(ui.view.path,'Weeks/2027-W01.md');
   assert.ok(ui.find(pick));
   assert.deepEqual(ui.writes,[]);
+});
+
+test('A Jan–Mar 2027 vision can feed Jan 4–10 without changing a December pick',async()=>{
+  const ui=await launch();
+  await ui.click('Plan next week');
+  await ui.click(pick);
+  const before=structuredClone(ui.store);
+  await ui.click('Open week'); // Base week is Dec 28–Jan 3.
+  await ui.click('Quarter');
+  await ui.click('Next quarter');
+  assert.match(ui.root.textContent,/Jan–Mar 2027/);
+  await ui.click('Add goal to Self');
+  ui.get('What success looks like').value='One completed sketchbook';
+  ui.get('First possible step').value='Choose a sketchbook';
+  await ui.press('Self goal','Enter','Draw outdoors');
+  await ui.click('Plan next week');
+  assert.equal(ui.view.path,'Weeks/2027-W01.md');
+  await ui.click('Pick step Choose a sketchbook · Self · Draw outdoors');
+  assert.ok(ui.find('Complete Choose a sketchbook',ui.group('Draw outdoors')));
+  assert.match(ui.store.files['Chosen Hours/Quarters/2027-Q1.md'],/One completed sketchbook/);
+  assert.equal(ui.store.files[Q4],before.files[Q4]);
+  assert.equal(ui.store.files[NEXT],before.files[NEXT]);
+  for(const [key,value] of Object.entries(before.config.live.links))
+    assert.equal(ui.store.config.live.links[key],value);
 });
