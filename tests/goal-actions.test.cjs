@@ -13,19 +13,32 @@ async function open(raw=quarter){
   return ui;
 }
 
-test('Quarter uses a separate goal action, counts hidden checks and defaults to keeping the goal open',async()=>{
+test('Quarter uses a native flag beside the editable title, counts hidden checks and defaults to keeping the goal open',async()=>{
   const ui=await open(),button=ui.get(finish);
   assert.equal(button.tag,'button');
-  assert.equal(button.textContent,'Complete goal');
+  assert.equal(button.type,'button');
+  assert.equal(button.iconName,'flag');
+  assert.equal(button.title,'Complete goal');
+  assert.equal(button.getAttribute('aria-label'),finish);
+  assert.equal(button.getAttribute('aria-expanded'),'false');
+  assert.equal(button.getAttribute('aria-hidden'),null);
+  assert.equal(button.textContent,'');
+  assert.equal(button.parentElement.children[1],ui.get('Edit goal '+goal));
+  assert.ok(!ui.find('Complete goal'));
+  assert.equal(ui.root.querySelector('.lw-goal-actions'),null);
   assert.equal(ui.root.querySelector('.lw-goal').querySelector('input'),null);
   assert.equal(ui.get('Complete step '+studio).type,'checkbox');
   assert.equal(ui.root.querySelector('.lw-step-count').textContent,'1 of 2 steps');
   await ui.click(finish);
+  assert.equal(button.getAttribute('aria-expanded'),'true');
+  await ui.click(finish);
+  assert.equal(ui.root.querySelectorAll('.lw-goal-confirm').length,1);
   assert.match(ui.root.querySelector('.lw-confirm').textContent,/1 unfinished step\?/);
   assert.match(ui.root.querySelector('.lw-confirm').textContent,/Go for in-person class.*stay unchecked/);
   assert.equal(ui.doc.activeElement,ui.get('Keep open'));
   await ui.fire(ui.get('Complete anyway'),'keydown',{key:'Escape'});
   assert.equal(ui.doc.activeElement,button);
+  assert.equal(button.getAttribute('aria-expanded'),'false');
   assert.ok(!ui.find('Complete anyway'));
   await ui.click(finish);
   await ui.click('Keep open');
@@ -44,10 +57,14 @@ test('Early completion preserves both step states, supports exact Undo and reope
   const later=await open(completed);
   await later.click('Show completed (2)');
   assert.equal(later.get(reopen).tag,'button');
+  assert.equal(later.get(reopen).iconName,'circle-check');
+  assert.equal(later.get(reopen).title,'Reopen goal');
+  assert.equal(later.get(reopen).getAttribute('aria-label'),reopen);
   assert.ok(later.get('Reopen step '+tv).checked);
   assert.ok(!later.get('Complete step '+studio).checked);
   assert.ok(later.get('Complete step '+studio).disabled);
   await later.click(reopen);
+  assert.equal(later.doc.activeElement,later.get(finish));
   assert.deepEqual(later.store.files,{[path]:quarter});
   assert.ok(!later.get('Complete step '+studio).disabled);
   await later.click('Undo');
@@ -79,6 +96,32 @@ test('A standalone goal completes directly, without changing weekly picking',asy
   await ui.click('Plan next week');
   assert.ok(ui.find('Pick goal '+goal+' · Self'));
   assert.ok(!ui.find(finish));
+  assert.equal(ui.root.querySelector('.lw-goal-symbol'),null);
+});
+
+test('Flag on a previously linked goal changes only its checkbox and preserves identical titles, links, steps and settings',async()=>{
+  const store=structuredClone(require('./legacy-synthetic.json'));
+  const id='1'.repeat(32),stepId='2'.repeat(32);
+  const line='- [ ] '+goal+' %%lw-goal:'+id+'%%';
+  const existing=quarter.replace('- [ ] '+goal,line)
+    .replace(studio,studio+' %%lw-step:'+stepId+'%%')
+    .replace('## Career','## Career\r\n- [ ] '+goal);
+  store.files[path]=existing;
+  const initial=structuredClone(store);
+  const ui=await launch(store);
+  await ui.click('Quarter');
+  assert.deepEqual(ui.writes,[]);
+  const self=ui.root.querySelectorAll('.lw-area')[1];
+  await ui.click(finish,self);await ui.click('Complete anyway',self);
+  const completed=structuredClone(initial);
+  completed.files[path]=existing.replace(line,line.replace('[ ]','[x]'));
+  assert.deepEqual(store,completed);
+  assert.deepEqual(ui.writes,[path]);
+  await ui.click('Show completed (2)');
+  await ui.click(reopen);
+  assert.deepEqual(store,initial);
+  await ui.click('Undo');assert.deepEqual(store,completed);
+  await ui.click('Undo');assert.deepEqual(store,initial);
 });
 
 test('Two unchecked steps require explicit confirmation and a changed quarter invalidates it',async()=>{

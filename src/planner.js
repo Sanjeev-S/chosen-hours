@@ -870,12 +870,10 @@ class PlannerView extends ItemView{
       remove:step?()=>this.edit(path,{...step,kind:'removeStep',name,goal},revise()):null
     });
   }
-  goalActions(block,q,name,goal){
-    const title=clean(goal.text),steps=goal.steps||[],left=steps.filter(s=>!s.done);
-    const footer=el(block,'div','lw-bar lw-goal-actions');
-    if(steps.length)el(footer,'small','lw-dim lw-step-count',
-      (steps.length-left.length)+' of '+steps.length+' step'+(steps.length===1?'':'s'));
+  goalFlag(line,block,q,name,goal){
+    const title=clean(goal.text),left=(goal.steps||[]).filter(s=>!s.done);
     const label=goal.done?'Reopen goal':'Complete goal';
+    const needsConfirmation=!goal.done&&left.length>0;
     const guard=()=>{
       if(this.root.querySelector('form'))throw Error('Save or cancel the open editor before changing goal status.');
     };
@@ -890,26 +888,29 @@ class PlannerView extends ItemView{
         await this.render();
         if(this.tab!=='quarter'||this.quarter!==q.path)return;
         const card=Array.from(this.root.querySelectorAll('.lw-vision')).find(c=>c.dataset.goalLine===String(goal.line));
-        const target=card?.querySelector('.lw-goal-text')||this.undoHost.querySelector('button');
+        const target=card?.querySelector('.lw-goal-symbol')||this.undoHost.querySelector('button');
         target?.focus();
         this.status.textContent=title+(goal.done?' reopened.':' completed. Undo is available.');
       }finally{action.disabled=false;}
     };
-    const action=button(footer,label,()=>{
-      if(!block.isConnected||action.disabled||footer.hidden)return;
+    // Use native button activation for Enter and Space. The title remains a separate editor.
+    const action=button(line,label+' '+title,()=>{
+      if(!block.isConnected||action.disabled)return;
       guard();
-      if(goal.done||!left.length)return save();
-      footer.hidden=true;
+      if(!needsConfirmation)return save();
+      const existing=block.querySelector('.lw-goal-confirm');
+      if(existing)return existing.querySelector('button').focus();
+      action.setAttribute('aria-expanded','true');
       const ask=el(block,'div','lw-confirm lw-row lw-goal-confirm');
       const question='Complete with '+left.length+' unfinished step'+(left.length===1?'':'s')+'?';
       const detail=left.length===1?'“'+clean(left[0].text)+'” will stay unchecked.':
         'The remaining steps will stay unchecked.';
       ask.setAttribute('role','group');
-      ask.setAttribute('aria-label','Complete '+title+'? '+detail);
+      ask.setAttribute('aria-label',title+'. '+question+' '+detail);
       el(ask,'strong','',question);
       el(ask,'span','lw-dim',detail);
       const dismiss=()=>{
-        ask.remove();footer.hidden=false;action.focus();
+        ask.remove();action.setAttribute('aria-expanded','false');action.focus();
       };
       const keep=button(ask,'Keep open',dismiss);
       button(ask,'Complete anyway',()=>{
@@ -922,8 +923,9 @@ class PlannerView extends ItemView{
         event.preventDefault();event.stopPropagation();dismiss();
       });
       keep.focus();
-    },goal.done?'lw-link lw-reopen':'lw-accent lw-complete');
-    action.setAttribute('aria-label',label+' '+title);
+    },'lw-icon lw-goal-symbol',goal.done?'circle-check':'flag');
+    action.title=label;
+    if(needsConfirmation)action.setAttribute('aria-expanded','false');
   }
   drawQuarter(parent,q,week,path,error){
     const selecting=this.tab==='next';
@@ -1030,9 +1032,7 @@ class PlannerView extends ItemView{
           if(folded)continue;
         }else{
           if(goal.done)block.classList.add('lw-completed-goal');
-          const symbol=el(line,'span','lw-goal-symbol');
-          symbol.setAttribute('aria-hidden','true');
-          setIcon(symbol,goal.done?'circle-check':'flag');
+          this.goalFlag(line,block,q,name,goal);
           const edit=button(line,text,()=>this.goalEditor(block,q,name,goal),'lw-link lw-goal-text');
           edit.setAttribute('aria-label','Edit goal '+text);
           if(goal.vision)taskLabel(el(block,'p','lw-description'),goal.vision,this.app,q.path);
@@ -1077,7 +1077,9 @@ class PlannerView extends ItemView{
         }
         if(!selecting){
           block.dataset.goalLine=String(goal.line);
-          this.goalActions(block,q,name,goal);
+          const all=goal.steps||[];
+          if(all.length)el(block,'small','lw-dim lw-step-count',
+            all.filter(s=>s.done).length+' of '+all.length+' step'+(all.length===1?'':'s'));
         }
       }
       if(!selecting)button(col,'+ Add goal',()=>this.goalEditor(col,q,name),'lw-link lw-goal-add')

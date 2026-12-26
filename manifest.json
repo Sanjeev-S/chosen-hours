@@ -1,7 +1,7 @@
 {
   "id": "chosen-hours",
   "name": "Chosen Hours",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "minAppVersion": "1.6.0",
   "description": "Turn quarterly goals into weekly priorities, block time for focused work and track completed focus sessions.",
   "author": "Sanjeev-S",

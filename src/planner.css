@@ -228,9 +228,17 @@
 .lw-planner .lw-fold svg{width:14px;height:14px}
 .lw-planner .lw-vision .lw-description{margin:5px 0 9px;color:var(--text-muted);font-size:var(--font-ui-small);line-height:1.48}
 .lw-planner .lw-step{align-items:baseline;padding:5px 0 3px;font-size:var(--font-ui-small);line-height:1.45}
-.lw-planner .lw-vision-page .lw-vision{--lw-indent:23px}
-.lw-planner .lw-goal-symbol{flex:none;width:17px;height:1.5em;display:grid;place-items:center;margin-top:3px;color:var(--lw-tone)}
-.lw-planner .lw-goal-symbol svg{width:16px;height:16px}
+.lw-planner .lw-vision-page .lw-vision{--lw-flag-size:28px;--lw-indent:calc(var(--lw-flag-size) + 6px)}
+.lw-planner .lw-vision-page button.lw-goal-symbol{
+  width:var(--lw-flag-size);height:var(--lw-flag-size);color:var(--lw-tone);cursor:pointer;
+  background:color-mix(in srgb,currentColor 8%,transparent)
+}
+.lw-planner .lw-vision-page button.lw-goal-symbol:focus-visible{
+  outline:2px solid var(--interactive-accent);outline-offset:2px
+}
+.lw-planner .lw-vision-page button.lw-goal-symbol:enabled:hover{
+  background:color-mix(in srgb,currentColor 16%,transparent)
+}
 .lw-planner .lw-vision-page :is(.lw-description,.lw-step-add){margin-inline-start:var(--lw-indent)}
 .lw-planner .lw-vision-page .lw-step{
   position:relative;margin-inline-start:var(--lw-indent);align-items:flex-start;
@@ -241,16 +249,11 @@
   border-inline-start:1px solid var(--background-modifier-border)
 }
 .lw-planner .lw-vision-page .lw-step .lw-goal-text{flex:1 1 auto}
-.lw-planner .lw-completed-goal .lw-goal-symbol{color:var(--color-green,var(--text-accent))}
+.lw-planner .lw-vision-page .lw-completed-goal button.lw-goal-symbol{color:var(--color-green,var(--text-accent))}
 .lw-planner .lw-completed-goal>.lw-goal:first-child .lw-goal-text{color:var(--text-muted);text-decoration:line-through}
 .lw-planner .lw-step span.lw-goal-text{padding:3px 0;color:var(--text-muted)}
 .lw-planner .lw-step input:checked+span.lw-goal-text{text-decoration:line-through}
-.lw-planner .lw-goal-actions{border-top:1px solid var(--background-modifier-border);margin-top:9px;padding-top:9px;gap:5px}
-.lw-planner .lw-goal-actions[hidden]{display:none}
-.lw-planner .lw-step-count{font-size:var(--font-ui-smaller);font-variant-numeric:tabular-nums}
-.lw-planner .lw-goal-actions button{margin-inline-start:auto}
-.lw-planner button.lw-complete{background:var(--interactive-accent);color:var(--text-on-accent)}
-.lw-planner button.lw-accent.lw-complete:enabled:hover{background:var(--interactive-accent-hover);color:var(--text-on-accent)}
+.lw-planner .lw-step-count{display:block;margin:6px 0 0;margin-inline-start:var(--lw-indent);font-size:var(--font-ui-smaller);font-variant-numeric:tabular-nums}
 .lw-planner .lw-step input[type=checkbox]{width:14px;height:14px}
 .lw-planner .lw-selection .lw-step{justify-content:space-between;align-items:center}
 .lw-planner .lw-selection .lw-goal{align-items:center}
@@ -287,8 +290,8 @@
 .lw-planner .lw-goal-confirm{margin:9px 0 0;gap:6px;justify-content:flex-end;background:var(--background-secondary)}
 .lw-planner .lw-goal-confirm :is(strong,span){flex-basis:100%}
 @media(pointer:coarse){
-  .lw-planner .lw-goal-symbol{height:38px;margin-top:0}
-  .lw-planner .lw-vision-page :is(.lw-step,.lw-goal-actions,.lw-goal-confirm) button{min-height:40px}
+  .lw-planner .lw-vision-page .lw-vision{--lw-flag-size:44px}
+  .lw-planner .lw-vision-page :is(.lw-goal,.lw-goal-confirm) button{min-height:40px}
 }
 .lw-planner .lw-form.lw-confirming > :not(.lw-confirm) {display:none}
 .lw-planner .lw-confirming .lw-confirm {width:100%;margin:0;line-height:1.5}

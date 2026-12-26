@@ -127,7 +127,7 @@ async function launch(store=sample(),today='2026-12-21',bundle=source(),mac=true
       registerView(type,factory){makeView=factory;}
       registerMarkdownCodeBlockProcessor(lang,cb){assert.equal(lang,'chosen-hours');processor=cb;} addRibbonIcon(icon,name,cb){ribbon[name]=cb;} addCommand(cmd){commands[cmd.id]=cmd.callback;}
     },
-    setIcon(){},
+    setIcon(element,name){element.iconName=name;},
     Notice:class{constructor(message){notices.push(message);}}
   };
   class Clock extends Date{constructor(...args){super(...(args.length?args:[today+'T12:00:00']));}}
