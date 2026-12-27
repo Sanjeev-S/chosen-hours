@@ -1075,12 +1075,7 @@ class PlannerView extends ItemView{
             if(card)this.stepEditor(card,q.path,name,goal);
           },'lw-link lw-step-add').setAttribute('aria-label','Add step to '+text+' in Quarter');
         }
-        if(!selecting){
-          block.dataset.goalLine=String(goal.line);
-          const all=goal.steps||[];
-          if(all.length)el(block,'small','lw-dim lw-step-count',
-            all.filter(s=>s.done).length+' of '+all.length+' step'+(all.length===1?'':'s'));
-        }
+        if(!selecting)block.dataset.goalLine=String(goal.line);
       }
       if(!selecting)button(col,'+ Add goal',()=>this.goalEditor(col,q,name),'lw-link lw-goal-add')
         .setAttribute('aria-label','Add goal to '+name);

@@ -253,7 +253,6 @@
 .lw-planner .lw-completed-goal>.lw-goal:first-child .lw-goal-text{color:var(--text-muted);text-decoration:line-through}
 .lw-planner .lw-step span.lw-goal-text{padding:3px 0;color:var(--text-muted)}
 .lw-planner .lw-step input:checked+span.lw-goal-text{text-decoration:line-through}
-.lw-planner .lw-step-count{display:block;margin:6px 0 0;margin-inline-start:var(--lw-indent);font-size:var(--font-ui-smaller);font-variant-numeric:tabular-nums}
 .lw-planner .lw-step input[type=checkbox]{width:14px;height:14px}
 .lw-planner .lw-selection .lw-step{justify-content:space-between;align-items:center}
 .lw-planner .lw-selection .lw-goal{align-items:center}

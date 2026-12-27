@@ -13,7 +13,19 @@ async function open(raw=quarter){
   return ui;
 }
 
-test('Quarter uses a native flag beside the editable title, counts hidden checks and defaults to keeping the goal open',async()=>{
+test('Quarter shows one or two open steps without a progress label on the goal card',async()=>{
+  const two=quarter.replace('[x]','[ ]');
+  const one=two.replace('  - [ ] '+tv+'\r\n','');
+  for(const [raw,count] of [[one,1],[two,2]]){
+    const ui=await open(raw),card=ui.root.querySelector('.lw-vision');
+    assert.equal(card.querySelectorAll('.lw-step').length,count);
+    assert.doesNotMatch(card.textContent,/\d+ of \d+ steps?/);
+    assert.ok(ui.find('Add step to '+goal,card));
+    assert.deepEqual(ui.writes,[]);
+  }
+});
+
+test('Quarter uses a native flag beside the editable title and defaults to keeping the goal open',async()=>{
   const ui=await open(),button=ui.get(finish);
   assert.equal(button.tag,'button');
   assert.equal(button.type,'button');
@@ -28,7 +40,7 @@ test('Quarter uses a native flag beside the editable title, counts hidden checks
   assert.equal(ui.root.querySelector('.lw-goal-actions'),null);
   assert.equal(ui.root.querySelector('.lw-goal').querySelector('input'),null);
   assert.equal(ui.get('Complete step '+studio).type,'checkbox');
-  assert.equal(ui.root.querySelector('.lw-step-count').textContent,'1 of 2 steps');
+  assert.ok(!ui.root.querySelector('.lw-step-count'));
   await ui.click(finish);
   assert.equal(button.getAttribute('aria-expanded'),'true');
   await ui.click(finish);
@@ -60,6 +72,7 @@ test('Early completion preserves both step states, supports exact Undo and reope
   assert.equal(later.get(reopen).iconName,'circle-check');
   assert.equal(later.get(reopen).title,'Reopen goal');
   assert.equal(later.get(reopen).getAttribute('aria-label'),reopen);
+  assert.ok(!later.root.querySelector('.lw-step-count'));
   assert.ok(later.get('Reopen step '+tv).checked);
   assert.ok(!later.get('Complete step '+studio).checked);
   assert.ok(later.get('Complete step '+studio).disabled);
@@ -78,7 +91,7 @@ test('Last step leaves the goal open, and a fully checked goal needs just one cl
   box.checked=true;await ui.fire(box,'change');
   const all=quarter.replace('[ ] '+studio,'[x] '+studio);
   assert.equal(ui.store.files[path],all);
-  assert.equal(ui.root.querySelector('.lw-step-count').textContent,'2 of 2 steps');
+  assert.ok(!ui.root.querySelector('.lw-step-count'));
   await ui.click(finish);
   assert.equal(ui.store.files[path],all.replace('[ ] '+goal,'[x] '+goal));
   assert.ok(!ui.find('Complete anyway'));
